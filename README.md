@@ -103,6 +103,7 @@ buffett/
   resources.json        Los 127 recursos de hft.md (prompts CC0 incluidos, con su texto)
   engine.py             Orquestación del escaneo (paralelo, con progreso)
   cli.py                Comandos scan / analyze / resources
+tools/                  Comprobaciones para desarrollo (repuntuar sin red, revisar fichas)
 tests/test_engine_logic.py   Tests con empresas sintéticas y datos reales recortados (tests/fixtures/)
 data/cache/             Caché local (se crea sola; último escaneo en data/last_scan.json)
 data/history/           Resumen de cada escaneo hecho desde la web

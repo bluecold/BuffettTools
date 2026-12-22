@@ -14,21 +14,38 @@
 
 ---
 
+## 0. Retomar el trabajo en 5 minutos
+
+1. `git status` y `git log --oneline | head`: todo está en `main` y no hay remoto (el repo solo existe en este PC).
+2. `python tests\test_engine_logic.py` → debe acabar en «OK todos los tests (37/37)».
+3. Lee §1 (estado), §9 (trampas de los datos), §12 (pendientes) y §13 (cómo hacer un cambio). El resto es consulta.
+4. **Lo siguiente es la revisión visual de las fichas** (primer punto de §12): los métodos de cíclicas,
+   utilities, constructoras y deuda oculta nunca se han visto en pantalla.
+
+**Cómo trabaja el usuario:** habla español, suele pedir «continúa con tu sugerencia» y espera que se avance sin
+muchas preguntas, con comprobaciones reales y un resumen final claro, incluido lo que no se ha podido verificar.
+Hasta ahora cada mejora se ha hecho en su rama y se ha fusionado en `main` al terminar.
+
 ## 1. Estado actual (verificado el 2026-12-22)
 
-- La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y tests.
-- Último escaneo (`data/last_scan.json`, preset `sp500`, 503 empresas): generado el
-  2026-12-22: 17 «excelente», 59 «interesante», 359 «observar», 41 «poco
-  atractivo», 22 «descartar», 5 «too hard»; 38 con datos incompletos (⚠). `data/interesantes.csv`
-  es del 2026-12-12, anterior a las correcciones.
-- El escaneo anterior a las correcciones del 2026-12-22 está en `data/history/` (no
-  comparable: BKNG, EOG, APA y otras encabezaban la lista por errores de datos, §11.10).
-- Al crear este archivo el servidor quedó en segundo plano en el puerto 8000
-  (`python app.py`). Puede no seguir corriendo en sesiones futuras: arranca con
-  `python app.py --port 8000` y comprueba `http://127.0.0.1:8000/api/health`.
-- **Repo git** desde el 2026-12-22. `data/cache/`, `data/last_scan.json` y `data/history/`
-  no se versionan.
-  Python 3.10+, **sin dependencias externas** (solo biblioteca estándar).
+- La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y 37 tests.
+- Versiones: `metrics.METRICS_VERSION = 7`, `scoring.METHOD_VERSION = 7`.
+- Último escaneo (`data/last_scan.json`, S&P 500, 503 empresas, 0 errores, 2026-12-22 02:33):
+
+  | Excelente | Interesante | Observar | Poco atractivo | Descartar | Too hard |
+  |---|---|---|---|---|---|
+  | 17 | 59 | 359 | 41 | 22 | 5 |
+
+  38 tienen datos incompletos (⚠). Las 17 «excelentes», por nota: LULU, DECK, CF, IT, ADBE, BKNG, PYPL, ACN,
+  ZTS, AOS, CTSH, CMCSA, DVA, HON, INTU, UNH, PNR. Es el resultado de un filtro, no una recomendación.
+- **Sin comprobar:** el aspecto de las fichas nuevas. Su contenido se genera sin errores para las 503
+  (`tools/revisar_fichas.js`), pero la extensión del navegador estuvo desconectada.
+- `data/interesantes.csv` es del 2026-12-12, anterior a las correcciones: **obsoleto**, no usarlo.
+- `data/history/scan_2026-12-14_antes-de-correcciones.json` es el escaneo original y no es comparable:
+  BKNG, EOG, APA y otras encabezaban la lista por errores de datos (§11.10).
+- Git local desde el 2026-12-22. No se versionan `data/cache/`, `data/raw/`, `data/last_scan.json` ni `data/history/`.
+- Python 3.10+, **sin dependencias externas**. Node solo hace falta para `tools/revisar_fichas.js`.
+- No queda ningún servidor en marcha. Tras cambiar código Python hay que reiniciarlo.
 
 ## 2. Cómo ejecutar
 
@@ -41,6 +58,9 @@ python -m buffett scan --tickers "AAPL MSFT KO CAT"
 python -m buffett analyze AAPL            # ficha + memo para IA
 python -m buffett resources --kind prompt # los 127 recursos de hft.md
 python tests\test_engine_logic.py         # tests
+python tools\repuntuar.py --descargar    # una vez: XBRL crudo en data/raw (~210 MB)
+python tools\repuntuar.py                # qué cambiaría en las 503 con el código actual (segundos, sin red)
+node tools\revisar_fichas.js [TICKER]    # genera las fichas sin navegador y busca undefined/NaN
 ```
 
 Primera ejecución descarga fundamentales de la SEC (se cachean, §5). Un escaneo
@@ -56,7 +76,7 @@ buffett/
   metrics.py              XBRL -> series anuales, ratios por año y agregados 5 años (§6)
   valuation.py            DCF de owner earnings -> rango de valor intrínseco (§6)
   scoring.py              Score Buffett por bloques, veredicto, riesgos, «too hard» (§6)
-  sectors.py              Clasificación y métodos de banco / aseguradora / REIT (§6)
+  sectors.py              Clasificación y métodos: banco, aseguradora, REIT, utility, cíclica, constructora (§6)
   history.py              Resúmenes de escaneos, cambios y evolución por empresa (§7)
   prompts.py              Memo por empresa (master prompt + datos) y catálogo de recursos
   resources.json          Los 127 recursos de hft.md extraídos (prompts CC0 con su texto)
@@ -66,11 +86,13 @@ static/
   index.html              Estructura: escaneo, filtros, tabla, watchlist, metodología, recursos
   app.js                  Estado, fetch API, render tabla/drawer, filtros, ★ watchlist, exports
   styles.css              Tema oscuro (verde Berkshire / dorado), drawer lateral
+tools/                      Repuntuar sin red y revisar fichas sin navegador (§13)
 tests/test_engine_logic.py  Tests: empresas sintéticas + datos reales de la SEC (tests/fixtures/)
 data/
+  raw/                    XBRL crudo para tools/repuntuar.py (opcional)
   cache/                  Caché SEC/Yahoo/Wikipedia (TTL §5; borrar para forzar refresco)
   last_scan.json          Último escaneo (lo lee la web al arrancar)
-  interesantes.csv        Export del último escaneo curado ≥55 hecho por CLI
+  interesantes.csv        Export de CLI del 2026-12-12 (obsoleto)
 ```
 
 **Flujo de datos:** `engine.scan()` resuelve el universo (preset/tickers) → por cada
@@ -134,6 +156,7 @@ se queda el `filed` más reciente. Campos: revenue (varias etiquetas: `Revenues`
 `RevenueFromContractWithCustomerExcludingAssessedTax`, `SalesRevenueNet`…),
 grossProfit, operatingIncome, netIncome, pretaxIncome, tax, ocf, capex, sbc,
 depreciation, assets, liabilities, equity, cash, ltDebt, stDebt, interestExpense,
+debtTotal, debtPartial, convertibleCurrent, debtEvidence, interestIncurred (§6),
 sharesDiluted (`WeightedAverageNumberOfDilutedSharesOutstanding` y fallback
 `CommonStockSharesOutstanding`), sharesBasic, dividendsPaid, buybacks.
 Un ejercicio solo existe si tiene ingresos, beneficio neto u OCF (si no, la fecha de portada
@@ -191,7 +214,9 @@ de seguridad negativo; eso debe leerse como «esperar mejor precio», no como bu
 ### Métodos por sector (`sectors.py`)
 
 `classify()` usa el subsector GICS (o el SIC de la SEC si el ticker es desconocido) y da el campo `kind`:
-`industrial` (incluye pagos, bolsas, brókeres de seguros y gestoras), `bank`, `insurer`, `reit`.
+`industrial` (incluye pagos, bolsas, brókeres de seguros y gestoras), `cyclical`, `homebuilder`, `utility`, `bank`,
+`insurer`, `reit`. Los tres primeros (`industrial`, `cyclical`, `homebuilder`) forman `sectors.GENERAL`: usan FCF, ROIC y
+DCF, y pueden ser «excelente». Los demás tienen método propio y nunca lo son.
 `KIND_OVERRIDES` recoge gestoras con balance de aseguradora (AMP, APO, KKR) o de banco (BNY, STT, NTRS).
 
 | Bloque | Banco / aseguradora | REIT |
@@ -208,7 +233,7 @@ más caras de lo que muchos dirían: es prudencia deliberada. Ninguno puede ser 
 
 ### Empresas cíclicas (`kind = cyclical`, `sectors.cycle_metrics`)
 
-Energía (salvo transporte), metales, química básica, fertilizantes, automóvil, aerolíneas, constructoras,
+Energía (salvo transporte), metales, química básica, fertilizantes, automóvil, aerolíneas,
 maquinaria pesada y agrícola, semiconductores y casinos (`CYCLICAL_SUBS`), más cruceros, memorias, ALB y
 LYB por ticker. Usan el método general con estos cambios:
 
@@ -262,9 +287,9 @@ Orden de evaluación (`bucket`):
 5. `poco`: ≥ 38. Resto: `descartar`.
 
 Motivos «too hard» adicionales (no siempre degradan el bucket, se muestran en ficha):
-sector financiero, ROIC mediano < 0, sin precio. Las financieras y los REIT que alcanzarían
+sector financiero, ROIC mediano < 0, sin precio. Las financieras, los REIT y las utilities que alcanzarían
 «excelente» quedan en «Interesante (análisis … especial)».
-Alertas de pérdida permanente (`risks`): deuda/EBITDA > 5, cobertura < 2, FCF positivo
+Alertas de pérdida permanente (`risks`): deuda/EBITDA > 5 (REIT 8, utility 7), cobertura < 2, FCF positivo
 < 60 % de años, volatilidad del margen neto > 0,10, métricas por acción no fiables (§9).
 
 ### Guardas de cordura por acción (aprendidas con datos reales, §9)
@@ -347,19 +372,18 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
 
 ## 9. Problemas conocidos y casos reales que ya mordieron
 
-- **V (Visa):** no hay recuento de acciones us-gaap utilizable en los últimos 3 años
-  (el único DEI es de 2009: 470 M pre-split, un dato trampa). Hoy: valoración s/d,
-  score 94,0 pero bucket «observar». En la tabla ordena primero por score aunque no
-  sea «interesante» — posible mejora UX (§12).
-- **BRK-B (Berkshire):** multiclase A/B; cualquier recuento de acciones de una sola
-  clase frente al precio de la B produce per-share absurdos. Las guardas lo anulan
-  (P/E y FCF yield s/d) y la capitalización aproximada se oculta. Correcto, pero el
-  score mezcla un conglomerado/aseguradora con ratios industriales (mitigado por el
-  trato «financiero especial»).
+- **V (Visa):** la SEC no da un recuento de acciones utilizable (el único DEI es de 2009, una trampa): valoración
+  s/d, 93,2 puntos y «observar». Como la tabla ordena por nota, sale arriba sin ser «interesante» (§12).
+- **BRK-B (Berkshire):** varias clases de acciones; va como aseguradora/holding, sin métricas por acción.
 - **XOM y BLK:** reorganizados bajo un CIK nuevo; resuelto con `PREDECESSOR_CIK` (el
   1547064 que se citaba aquí para BLK no existe: es 1364742).
-- **Sin capex etiquetado** (COP, CI, LLY, NEE, VLO…): usan etiquetas propias que la API de la SEC no
+- **Deuda con etiquetas poco comunes:** ORCL figuraba con 7 mil M$ y tiene 130 mil M$ (también APD, MAR, DPZ, CME).
+  Resuelto con `debtTotal`/`debtPartial`. Sospecha de cualquier balance > 90 con intereses altos.
+- **Deuda sin saldo** (NVR, TXT, GM, F, PCAR, ARES): solo hay indicios; se avisa. El 100 de NVR en balance sale de la
+  cobertura de intereses, no de su deuda.
+- **Sin capex etiquetado** (COP, CI, LLY, ADP, VLO, PSX…): usan etiquetas propias que la API de la SEC no
   expone. Se quedan sin FCF y con ⚠; se valoran solo por P/E.
+- **Yahoo lista escisiones como splits** (IP 1,118; FDX 1,241; HON 0,95): `pending_split_factor` las ignora.
 - **Fusiones recientes** (DVN, FITB, HBAN, OMC, WAT…): acciones nuevas con beneficio antiguo → ⚠.
 - **REIT sin plusvalías etiquetadas** (SPG, VICI, PLD…): el FFO puede salir inflado; se usa la mediana de
   3 años y se avisa en la calidad de datos. El FFO no es el publicado por la empresa.
@@ -470,14 +494,23 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
 15. **Deuda oculta (2026-12-22):** TXT deja de ser «excelente» por no poder verificar su balance; se leen
     más etiquetas (convertibles, no garantizada). 37 tests.
 
+16. **Traspaso (2026-12-22):** este documento puesto al día y `tools/` con las dos comprobaciones rápidas que hasta
+    entonces eran scripts temporales.
+
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
 **P0 — robustez/corrección**
+- [ ] **Revisión visual de las fichas** con `iniciar.bat`: EOG (ciclo), ATO (utility), PHM y NVR (constructora),
+  TXT (deuda oculta, balance s/d), JPM y un REIT como control; también el comparador con empresas de métodos
+  distintos y el memo. Mirar tablas anchas, textos cortados y móvil.
 - [ ] Emisores en IFRS (NU): el extractor solo lee `us-gaap`.
-- [ ] Ordenación por defecto de la tabla: quizá por bucket+score para que V (93,1
-  «observar») no encabece la lista de «interesantes»; o mostrar el bucket ya ordena.
+- [ ] Ordenación por defecto de la tabla: por categoría y luego nota, para que V («observar») no quede entre las
+  primeras.
 
 **P1 — valor analítico**
+- [ ] Límites conocidos de los métodos nuevos, por si se quiere afinar: los umbrales se fijaron con criterio y mirando
+  las empresas del S&P 500, **no hay ninguna validación de que la nota prediga rentabilidad**; el ROE de las
+  constructoras no recoge las pérdidas anteriores a 2008.
 - [ ] Deuda publicada solo por segmentos (F, GM, TXT, PCAR…): la API de la SEC no la da; hoy se avisa y se
   impide el «excelente».
 - [ ] P/E y FCF yield «owner» usando owner earnings por acción normalizados como
@@ -488,8 +521,10 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
   contra el último 13F antes de presentarlo (hoy es solo un universo de estudio).
 
 **P2 — producto/operación**
+- [ ] Borrar las ramas ya fusionadas (`ciclicas`, `utilities`, `constructoras`, `deuda-oculta`, `mejoras`,
+  `correcciones-datos`) y regenerar o quitar `data/interesantes.csv`, si el usuario quiere.
 - [ ] Tests de la API (mockeando red).
-- [ ] Subir el proyecto a un remoto; considerar `Dockerfile` (python:3-alpine basta).
+- [ ] Subir el proyecto a un remoto (hoy no hay copia fuera de este PC; pedir permiso al usuario antes); considerar `Dockerfile` (python:3-alpine basta).
 - [ ] Caché en SQLite si se quiere escanear el S&P 500 a diario (hoy: JSON por ticker, ok).
 - [ ] Refresco programado (cron local) del `last_scan.json` y expiración visible de datos.
 - [ ] i18n EN/ES si se comparte fuera; hoy todo está en español a propósito.
@@ -500,6 +535,23 @@ dentro del screener (claves, coste, no reproducible), scraping de Yahoo fundamen
 y el disclaimer), y cualquier dato sin fuente citada en la ficha.
 
 ## 13. Convenciones para quien continúe
+
+**Pasos de un cambio de datos o de método** (los que se han seguido hasta ahora):
+
+1. Rama nueva. Mide primero con datos reales qué empresas afecta; casi todos los errores graves aparecieron así.
+2. Cambia el código. Sube `METRICS_VERSION` si tocas la extracción o los ratios por año (obliga a descargar de
+   nuevo: el escaneo tarda minutos) y `METHOD_VERSION` si tocas pesos, umbrales o métodos.
+3. `python tools\repuntuar.py`: explica **cada** cambio antes de aceptarlo. Un salto que no se entiende suele ser un
+   error de datos, no un hallazgo.
+4. Añade un test que falle sin el cambio y ejecuta la suite. No hagas commit en rojo.
+5. Escaneo real desde la web, `node tools\revisar_fichas.js` y mirar en pantalla.
+6. Actualiza las cifras de §1, §11 y §12, haz commit y fusiona en `main`.
+
+**Al añadir un `kind`** hay que tocar: `sectors.classify` y `KIND_LABELS`, las ramas de `scoring.py` (calidad,
+consistencia, balance, valoración, crecimiento, `data_quality`, tope de veredicto), `prompts.py`, y en `app.js`
+`sectorBlock`, `isGeneral`/`isCyclical` y el paso 4 de la checklist. También `CURATED_SUB` en `engine.py`.
+
+**Comprobaciones en Windows:** usa `PYTHONUTF8=1` si la consola falla con los acentos.
 
 - **Verificar antes de afirmar:** ejecuta tests y, si tocas datos, un escaneo real
   pequeño (`--tickers "AAPL MSFT KO JPM MCD V BRK-B"`) antes de dar por bueno un cambio.
