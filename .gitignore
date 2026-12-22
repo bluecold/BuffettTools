@@ -1,0 +1,6 @@
+data/cache/
+data/last_scan.json
+data/history/
+__pycache__/
+*.pyc
+*.tmp

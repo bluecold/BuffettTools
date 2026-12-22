@@ -1,0 +1,182 @@
+"""Orquestación del escaneo: universo -> SEC + precio -> score Buffett."""
+from __future__ import annotations
+
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+from . import data_sources as ds
+from .prompts import build_memo
+from .scoring import score_company
+
+# Universo curado: grandes compañías conocidas, diversas, para un primer
+# escaneo rápido. NO es una recomendación: el screener debe rechazar la
+# mayoría (esa es la idea de Buffett: decir «no» casi siempre).
+CURATED: list[tuple[str, str]] = [
+    ("AAPL", "Tecnología"), ("MSFT", "Tecnología"), ("NVDA", "Tecnología"),
+    ("GOOGL", "Tecnología"), ("AMZN", "Consumo discrecional"), ("META", "Tecnología"),
+    ("AVGO", "Tecnología"), ("ADBE", "Tecnología"), ("CRM", "Tecnología"),
+    ("ORCL", "Tecnología"), ("CSCO", "Tecnología"), ("ACN", "Tecnología"),
+    ("TXN", "Tecnología"), ("QCOM", "Tecnología"), ("AMD", "Tecnología"),
+    ("JPM", "Financiero"), ("BAC", "Financiero"), ("V", "Financiero"),
+    ("MA", "Financiero"), ("AXP", "Financiero"), ("BRK-B", "Financiero"),
+    ("BLK", "Financiero"), ("SCHW", "Financiero"), ("CB", "Financiero"),
+    ("LLY", "Salud"), ("UNH", "Salud"), ("JNJ", "Salud"), ("ABBV", "Salud"),
+    ("MRK", "Salud"), ("PFE", "Salud"), ("TMO", "Salud"), ("ABT", "Salud"),
+    ("DHR", "Salud"), ("AMGN", "Salud"), ("GILD", "Salud"),
+    ("WMT", "Consumo básico"), ("COST", "Consumo básico"), ("PG", "Consumo básico"),
+    ("KO", "Consumo básico"), ("PEP", "Consumo básico"), ("MDLZ", "Consumo básico"),
+    ("CL", "Consumo básico"), ("MO", "Consumo básico"),
+    ("HD", "Consumo discrecional"), ("MCD", "Consumo discrecional"),
+    ("SBUX", "Consumo discrecional"), ("NKE", "Consumo discrecional"),
+    ("LOW", "Consumo discrecional"), ("TJX", "Consumo discrecional"),
+    ("CAT", "Industrial"), ("DE", "Industrial"), ("HON", "Industrial"),
+    ("UPS", "Industrial"), ("RTX", "Industrial"), ("BA", "Industrial"),
+    ("GE", "Industrial"), ("MMM", "Industrial"), ("UNP", "Industrial"),
+    ("CVX", "Energía"), ("XOM", "Energía"), ("COP", "Energía"), ("OXY", "Energía"),
+    ("EOG", "Energía"), ("SLB", "Energía"),
+    ("LIN", "Materiales"), ("SHW", "Materiales"), ("NEM", "Materiales"),
+    ("FCX", "Materiales"), ("VMC", "Materiales"),
+    ("NEE", "Utilities"), ("DUK", "Utilities"), ("SO", "Utilities"),
+    ("AMT", "Real Estate"), ("PLD", "Real Estate"), ("EQIX", "Real Estate"),
+]
+
+# Peer-set «inspiración Berkshire»: compañías del estilo que Buffett ha
+# citado/comprado históricamente. Solo como universo de estudio (las
+# participaciones cambian; verifica siempre la fuente oficial 13F).
+BERKSHIRE_STYLE = ["AAPL", "BAC", "AXP", "KO", "CVX", "OXY", "AMZN", "WMT",
+                   "COST", "MO", "KHC", "VZ", "SNOW", "NU", "BYDDY", "DJCO",
+                   "HEI", "GL", "DOLE", "CPRT", "POOL", "MMC", "MCO"]
+
+
+def curated_universe() -> list[dict]:
+    return [{"ticker": t, "name": t, "sector": s, "subIndustry": ""} for t, s in CURATED]
+
+
+def berkshire_style_universe() -> list[dict]:
+    return [{"ticker": t, "name": t, "sector": "", "subIndustry": ""} for t in BERKSHIRE_STYLE]
+
+
+def _analyze_one(item: dict, tmap: dict) -> dict:
+    ticker = item["ticker"].upper().replace(".", "-")
+    result = {"ticker": ticker, "name": item.get("name") or ticker,
+              "sector": item.get("sector") or "", "subIndustry": item.get("subIndustry") or ""}
+    try:
+        entry = tmap.get(ticker)
+        if not entry:
+            # BRK.B / BF.B y similares: probar las variantes habituales
+            for alt in (ticker.replace("-", "."), ticker.replace("-", "")):
+                entry = tmap.get(alt)
+                if entry:
+                    break
+        if not entry:
+            result.update(status="error", error="Ticker no encontrado en el mapa SEC")
+            return result
+        result["cik"] = entry["cik"]
+        if entry.get("name") and (not result["name"] or result["name"] == ticker):
+            result["name"] = entry["name"]
+        sec = ds.sec_fundamentals(ticker, entry["cik"])
+        price_info = ds.yahoo_price(ticker)
+        price = price_info.get("price") if price_info else None
+        metrics = sec["metrics"]
+        # Las tuplas (año, valor) se serializan como listas al venir de caché.
+        scored = score_company(metrics, price, sector=result["sector"])
+        closes = (price_info or {}).get("closes1yWeekly") or []
+        change_52w = (closes[-1] / closes[0] - 1.0) if (len(closes) >= 2 and closes[0]) else None
+        result.update(
+            status="ok", price=price, currency=(price_info or {}).get("currency", "USD"),
+            priceChange52w=change_52w, closes1yWeekly=closes,
+            fiftyTwoWeekHigh=(price_info or {}).get("fiftyTwoWeekHigh"),
+            fiftyTwoWeekLow=(price_info or {}).get("fiftyTwoWeekLow"),
+            marketCapApprox=(price * scored["valuation"]["sharesUsed"]
+                             if price and scored["valuation"].get("sharesUsed")
+                             and not scored["valuation"].get("perShareUnreliable") else None),
+            agg=_clean_agg(metrics["agg"]),
+            years=metrics["years"][-10:],
+            **{k: v for k, v in scored.items()},
+            fundamentalsAsOf=f"SEC 10-K hasta {metrics['agg'].get('lastYear')}",
+            dataFetchedAt=sec.get("fetchedAt"),
+        )
+        result["memoPrompt"] = build_memo(result)
+        return result
+    except Exception as e:
+        result.update(status="error", error=str(e)[:300])
+        return result
+
+
+def _clean_agg(agg: dict) -> dict:
+    out = {k: v for k, v in agg.items()
+           if k not in ("latest", "ownerEarningsSeries", "fcfSeries")}
+    for k in ("ownerEarningsSeries", "fcfSeries"):
+        out[k] = [[int(y), v] for y, v in (agg.get(k) or [])]
+    return out
+
+
+def _known_metadata() -> dict[str, dict]:
+    """Devuelve metadatos conocidos (sector/nombre) desde CURATED y caché S&P 500 si existe."""
+    by_ticker: dict[str, dict] = {u["ticker"]: u for u in curated_universe()}
+    sp_cache = ds.CACHE / "sp500.json"
+    if sp_cache.exists():
+        try:
+            for u in ds._read_json(sp_cache):
+                by_ticker.setdefault(u["ticker"], u)
+        except Exception:
+            pass
+    return by_ticker
+
+
+def analyze_ticker(ticker: str, sector: str = "") -> dict:
+    """Analiza un único ticker enriqueciendo sector/nombre si se conoce."""
+    sym = ticker.strip().upper().replace(".", "-")
+    tmap = ds.ticker_map()
+    meta = dict(_known_metadata().get(sym) or {"ticker": sym, "name": sym, "sector": "", "subIndustry": ""})
+    if sector:
+        meta["sector"] = sector
+    return _analyze_one(meta, tmap)
+
+
+def resolve_universe(preset: str, custom_tickers: str | None, tmap: dict) -> list[dict]:
+    if custom_tickers and custom_tickers.strip():
+        toks = [t.strip().upper().replace(".", "-") for t in custom_tickers.replace(",", " ").split() if t.strip()]
+        by_ticker = _known_metadata()
+        if preset == "sp500":
+            try:
+                for u in ds.sp500_universe():
+                    by_ticker.setdefault(u["ticker"], u)
+            except Exception:
+                pass
+        return [by_ticker.get(t) or {"ticker": t, "name": t, "sector": "", "subIndustry": ""}
+                for t in dict.fromkeys(toks)]
+    if preset == "sp500":
+        return ds.sp500_universe()
+    if preset == "berkshire":
+        base = _known_metadata()
+        return [base.get(t) or {"ticker": t, "name": tmap.get(t, {}).get("name", t),
+                                 "sector": "", "subIndustry": ""} for t in BERKSHIRE_STYLE]
+    return curated_universe()
+
+
+def scan(preset="curated", custom_tickers=None, workers=6, progress=None, cancel_event: threading.Event | None = None):
+    tmap = ds.ticker_map()
+    universe = resolve_universe(preset, custom_tickers, tmap)
+    results = []
+    done = 0
+    cancelled = False
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = {ex.submit(_analyze_one, item, tmap): item for item in universe}
+        for fut in as_completed(futs):
+            if cancel_event is not None and cancel_event.is_set():
+                cancelled = True
+                for pending in futs:
+                    pending.cancel()
+                break
+            res = fut.result()
+            results.append(res)
+            done += 1
+            if progress:
+                progress(done, len(universe), res)
+    ok = [r for r in results if r.get("status") == "ok"]
+    ok.sort(key=lambda r: (r.get("score") is None, -(r.get("score") or 0)))
+    errors = [r for r in results if r.get("status") != "ok"]
+    return {"preset": preset, "total": len(universe), "scanned": len(results),
+            "ok": len(ok), "cancelled": cancelled, "errors": errors, "results": ok + errors,
+            "generatedAt": __import__("time").strftime("%Y-%m-%dT%H:%M:%S")}

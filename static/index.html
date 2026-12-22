@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Buffett Lens — Screener de acciones EE. UU. estilo Warren Buffett</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="hero">
+  <div class="eyebrow">Educación · Sin asesoramiento de inversión</div>
+  <h1>Buffett Lens: acciones de EE. UU. con el checklist de Warren Buffett</h1>
+  <p>Un screener construido sobre el material de <a href="https://hft.md/warren-buffett/" target="_blank" rel="noopener">hft.md/warren-buffett</a> (127 recursos: el master prompt y
+  los 13 prompts CC0, skills y agentes de GitHub, y enlace a las cartas oficiales de Berkshire 1977-2024).
+  Analiza fundamentales reales de la <b>SEC EDGAR (10-K)</b> y precios de mercado: foso, owner earnings, deuda sensata,
+  gestión y margen de seguridad. El resultado es una <b>lista de activos interesantes a seguir</b>, con veredicto por empresa.</p>
+  <div class="warnbox">Esto es una herramienta educativa de estudio. Nunca dice «compra» ni «vende» (como el propio buffett-lens de hft.md):
+  dice «merece estudiarlo», «esperar mejor precio» o «demasiado difícil». No inviertas basándote solo en esta pantalla; lee el 10-K.</div>
+</header>
+
+<main>
+  <!-- ESCANEO -->
+  <section class="panel" id="scanPanel">
+    <h2>1 · Escanear el mercado</h2>
+    <div class="row">
+      <label>Universo
+        <select id="preset">
+          <option value="curated" selected>Curado (~80 grandes compañías)</option>
+          <option value="sp500">S&P 500 completo (~500)</option>
+          <option value="berkshire">Estilo Berkshire (peer-set)</option>
+        </select>
+      </label>
+      <label style="flex:1;min-width:240px">O escanea tus tickers (sustituye al universo)
+        <input type="text" id="customTickers" placeholder="p. ej. AAPL MSFT KO CAT  (vacío = usar universo)">
+      </label>
+      <button id="btnScan">▶ Escanear</button>
+      <button id="btnCancel" class="ghost" style="display:none">✕ Cancelar</button>
+    </div>
+    <div class="row" style="margin-top:.65rem;padding-top:.65rem;border-top:1px solid var(--line)">
+      <label style="min-width:200px">Análisis rápido de una empresa
+        <input type="text" id="quickTicker" placeholder="p. ej. AAPL, JPM, BRK-B">
+      </label>
+      <button id="btnQuickAnalyze" class="secondary">🔍 Analizar ficha</button>
+      <span class="small" id="quickStatus"></span>
+    </div>
+    <div class="progress" id="progWrap" style="display:none"><div id="progBar"></div></div>
+    <p class="small" id="scanStatus">Pulsa «Escanear»: la primera vez descarga los 10-K de la SEC (se cachean en <span class="mono">data/cache/</span> durante 7 días; el S&P 500 completo tarda unos minutos).</p>
+  </section>
+
+  <!-- RESULTADOS -->
+  <section id="resultsSection" style="display:none">
+    <div class="stats" id="stats"></div>
+
+    <section class="panel">
+      <h2>2 · Filtra el listado</h2>
+      <div class="row">
+        <label>Buscar
+          <input type="search" id="fText" placeholder="ticker o empresa…">
+        </label>
+        <label>Sector
+          <select id="fSector"><option value="">Todos</option></select>
+        </label>
+        <label>Veredicto
+          <select id="fBucket">
+            <option value="">Todos</option>
+            <option value="excelente">Excelente para seguir</option>
+            <option value="interesante">Interesante para seguir</option>
+            <option value="observar">Observar</option>
+            <option value="poco">Poco atractivo</option>
+            <option value="descartar">Descartar</option>
+            <option value="too_hard">Demasiado difícil</option>
+          </select>
+        </label>
+        <label>Score mínimo: <span id="fScoreVal">0</span>
+          <input type="range" id="fScore" min="0" max="100" value="0">
+        </label>
+        <label>P/E máximo
+          <input type="number" id="fPE" placeholder="∞" min="1" style="width:80px">
+        </label>
+        <label style="flex-direction:row;align-items:center;gap:.4rem">
+          <input type="checkbox" id="fMOS"> Solo con margen de seguridad &gt; 0 (escenario conservador)
+        </label>
+      </div>
+      <div class="row" style="margin-top:.6rem;align-items:center">
+        <button class="secondary" id="btnCSV">⬇ Exportar CSV (filtrados)</button>
+        <button class="ghost" id="btnClearFilters">↺ Limpiar filtros</button>
+        <span class="small" id="countLabel"></span>
+      </div>
+    </section>
+
+    <section class="panel" style="padding:.4rem 1rem">
+      <div class="tablewrap">
+      <table id="tabla">
+        <thead><tr>
+          <th data-sort="ticker">Ticker ⇅</th><th>Empresa</th>
+          <th data-sort="price">Precio ⇅</th>
+          <th data-sort="score">Score Buffett ⇅</th>
+          <th>Veredicto</th>
+          <th data-sort="roic">ROIC 5a ⇅</th>
+          <th data-sort="fcfy">FCF yield ⇅</th>
+          <th data-sort="pe">P/E ⇅</th>
+          <th data-sort="mos">Margen seg. ⇅</th>
+          <th>1 año</th><th>★</th>
+        </tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      </div>
+      <p class="small">Pulsa una fila (o Enter) para ver el análisis completo (checklist de 8 pasos, rango de valor intrínseco, tabla de 10 años y memo para tu IA). ★ = añadir a «activos a seguir».</p>
+      <details id="errorsWrap" class="errbox" style="display:none">
+        <summary id="errorsSummary">Tickers con error en el escaneo</summary>
+        <ul id="errorsList" class="small"></ul>
+      </details>
+    </section>
+  </section>
+
+  <!-- WATCHLIST -->
+  <section class="panel" id="watchPanel">
+    <h2>3 · Mi lista de activos a seguir <span class="small">(se guarda en tu navegador)</span></h2>
+    <div id="watchBody"><p class="small">Todavía no has marcado ninguna estrella. Marca ★ en la tabla para construir tu lista de seguimiento.</p></div>
+    <div class="row" style="margin-top:.5rem">
+      <button class="secondary" id="btnWatchMD">⬇ Exportar lista (.md)</button>
+      <button class="ghost" id="btnWatchClear">Vaciar lista</button>
+    </div>
+  </section>
+
+  <!-- METODOLOGÍA -->
+  <section class="panel">
+    <h2>Metodología: cómo se traduce Buffett a números</h2>
+    <details open>
+      <summary>La checklist de 8 pasos (buffett-lens / SKILL.md de hft.md) y su proxy en esta app</summary>
+      <div class="kv" style="grid-template-columns:1fr">
+        <span><b>1. Círculo de competencia (carta 1996).</b> Si faltan años de datos, el ROIC mediano es negativo o es un sector financiero (otro análisis), el veredicto es «demasiado difícil».</span>
+        <span><b>2. Cómo gana dinero.</b> Márgenes bruto/operativo/neto medianos de 5 años desde el 10-K.</span>
+        <span><b>3. Foso (carta 2007).</b> Proxy: ROIC y ROE persistentes + márgenes altos y estables. Un foso «ancho» aquí solo significa evidencia cuantitativa de rentabilidad persistente; la prueba real está en el negocio.</span>
+        <span><b>4. Capital y deuda sensata (Owner's Manual).</b> Deuda/EBITDA, cobertura de intereses, deuda/patrimonio. Nada de apalancamiento que obligue a vender en el peor momento.</span>
+        <span><b>5. Dirección.</b> Proxies honestos: retribución en acciones (SBC) sobre ingresos y dilución/recompra de acciones. La franqueza solo se ve leyendo.</span>
+        <span><b>6. Valor intrínseco y margen de seguridad (Owner's Manual; Graham-and-Doddsville 1984).</b> DCF de <i>owner earnings</i> (= flujo operativo − capex − SBC) a 10 años en 3 escenarios (descuento 10/9/8 %). Se enseña un <b>rango</b>, nunca un precio objetivo.</span>
+        <span><b>7. Pérdida permanente (carta 2002).</b> Alertas por apalancamiento, cobertura débil, FCF inconsistente y beneficio volátil.</span>
+        <span><b>8. Test de los 10 años.</b> Consistencia 5-10 años: FCF positivo, beneficio positivo, ingresos que crecen la mayoría de años.</span>
+      </div>
+      <p class="small">Puntuación 0-100: calidad/foso 25 %, consistencia/owner earnings 20 %, valoración 20 %, balance 15 %, gestión 10 %, crecimiento 10 %.
+      «Maravilloso a precio justo &gt; justo a precio maravilloso» (carta 1989): la calidad manda, pero sin margen de seguridad no hay «excelente».</p>
+    </details>
+    <details>
+      <summary>Fuentes y límites</summary>
+      <p class="small">Fundamentales: SEC EDGAR XBRL (Company Facts, formularios 10-K/20-F anuales) — sin datos inventados.
+      Precios: Yahoo Finance (1 año semanal). Universo S&P 500: Wikipedia. Las financieras (bancos/aseguradoras) se marcan como
+      «análisis especial»: sus ratios industriales no son comparables. El DCF usa owner earnings normalizados (mediana de 3 años)
+      y crecimiento histórico de ingresos acotado; es deliberadamente exigente. Rentabilidades pasadas no garantizan nada.
+      Para la mayoría de ahorradores, Buffett recomendó un fondo índice S&amp;P 500 de bajo coste (cartas 2013 y 2016): esta app es para quien quiere estudiar empresas.</p>
+    </details>
+  </section>
+
+  <!-- RECURSOS -->
+  <section class="panel" id="resourcesPanel">
+    <h2>4 · Biblioteca de recursos (los 127 de hft.md)</h2>
+    <p class="small">Prompts CC0 de hft.md (cópialos y úsalos en ChatGPT/Claude/Gemini), skills y agentes de GitHub enlazados a su repo
+    (cada uno con su licencia), y las cartas/meetings oficiales de Berkshire. Fuente:
+    <a href="https://hft.md/warren-buffett/#list" target="_blank" rel="noopener">hft.md/warren-buffett</a>.</p>
+    <div class="kindchips" id="kindChips"></div>
+    <input type="search" id="resSearch" placeholder="Buscar en los 127 recursos (p. ej. 2008, moat, MCP)…" style="width:100%;margin-bottom:.6rem">
+    <div class="cards" id="resGrid"></div>
+  </section>
+</main>
+
+<footer>
+  Buffett Lens es una herramienta educativa independiente. No está afiliada a Berkshire Hathaway, a hft.md ni a los autores de los repos enlazados.
+  Los prompts de hft.md son CC0; las skills/agentes se enlazan sin copiar su código y conservan su licencia de GitHub.
+  «Warren Buffett» aquí significa «el método descrito en sus cartas públicas», nunca una cita inventada.
+  Datos: SEC EDGAR y Yahoo Finance. Educación, no asesoramiento de inversión.
+</footer>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Detalle de empresa" aria-hidden="true"></aside>
+
+<script src="/app.js"></script>
+</body>
+</html>

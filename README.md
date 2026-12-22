@@ -1,0 +1,107 @@
+# Buffett Lens — Screener de acciones de EE. UU. estilo Warren Buffett
+
+Aplicación web + CLI, en **Python (solo biblioteca estándar, sin dependencias)**,
+construida a partir del material de [hft.md/warren-buffett](https://hft.md/warren-buffett/#list):
+los 13 prompts CC0 (incluido el *master prompt*), el skill `buffett-lens` (SKILL.md, CC0)
+y el catálogo de los **127 recursos** (prompts, skills y agentes de GitHub enlazados,
+cartas oficiales de Berkshire 1977-2024, meetings y escritos), incluido en `buffett/resources.json`.
+
+> Herramienta **educativa**. No es asesoramiento de inversión, no dice «compra/vende» y no está
+> afiliada a Berkshire Hathaway ni a hft.md. Para la mayoría de ahorradores el propio Buffett
+> recomendó un fondo índice S&P 500 de bajo coste (cartas 2013 y 2016).
+
+## Qué hace
+
+Escanea acciones de EE. UU. con datos reales (sin inventar cifras):
+
+- **Fundamentales:** SEC EDGAR XBRL *Company Facts* (formularios 10-K/20-F anuales).
+- **Precios:** Yahoo Finance (serie semanal de 1 año).
+- **Universo:** S&P 500 (Wikipedia), un subconjunto curado de ~80 grandes compañías,
+  un peer-set «estilo Berkshire» o tus propios tickers.
+
+Para cada empresa calcula la **checklist de 8 pasos de buffett-lens** con proxies cuantitativos:
+
+| Paso (carta) | Proxy en la app |
+|---|---|
+| 1. Círculo de competencia (1996) | Veredicto *too hard* si faltan datos, ROIC negativo o es financiera |
+| 2. Cómo gana dinero | Márgenes bruto/operativo/neto (mediana 5 años) |
+| 3. Foso (2007) | ROIC/ROE persistentes + márgenes estables → «foso (proxy)» |
+| 4. Deuda sensata · owner earnings | Deuda/EBITDA, cobertura de intereses; FCF y *owner earnings* = flujo operativo − capex − SBC |
+| 5. Dirección | SBC/ingresos y dilución/recompra de acciones |
+| 6. Valor intrínseco + margen de seguridad | DCF de owner earnings a 10 años en **rango** (3 escenarios, descuento 10/9/8 %) vs. precio |
+| 7. Pérdida permanente (2002) | Alertas: apalancamiento, cobertura débil, FCF inconsistente, beneficio volátil |
+| 8. Test de los 10 años | Consistencia 5-10 años (FCF+, beneficio+, ingresos+) |
+
+**Score Buffett 0-100** = calidad/foso 25 % · consistencia 20 % · valoración 20 % · balance 15 % · gestión 10 % · crecimiento 10 %.
+Veredictos: *Excelente para seguir de cerca · Interesante para seguir · Observar · Poco atractivo · Descartar · Demasiado difícil*.
+El producto principal es el **listado de activos interesantes a seguir** (filtrable y exportable),
+con tu **watchlist** en el navegador (★) y un **memo por empresa** listo para pegar en ChatGPT/Claude/Gemini
+(master prompt de hft.md + los datos reales de esa empresa).
+
+Las financieras (bancos/aseguradoras) se tratan como «análisis especial»: su apalancamiento no se
+puntúa como el industrial (sus ratios no son comparables); la nota lo indica siempre.
+
+## Uso
+
+Requisito: Python 3.10+. Nada que instalar.
+
+```powershell
+# Interfaz web
+python app.py --port 8000
+# abre http://127.0.0.1:8000
+
+# CLI: escanear y exportar
+python -m buffett scan --preset curated --min-score 55 -o interesante.csv
+python -m buffett scan --preset sp500 --json completo.json      # primera vez: unos minutos
+python -m buffett scan --tickers "AAPL MSFT KO CAT"
+
+# CLI: análisis en profundidad de una acción (checklist + memo)
+python -m buffett analyze AAPL
+
+# CLI: explorar los 127 recursos de hft.md
+python -m buffett resources --kind prompt
+```
+
+La primera vez se descargan los 10-K de la SEC; todo se cachea en `data/cache/`
+(fundamentales 7 días, precios 12 h, universo 30 días). Borra esa carpeta para forzar refresco.
+La SEC exige un *User-Agent* identificativo: por defecto se usa uno genérico;
+puedes personalizarlo con la variable de entorno `BUFFETT_SEC_UA`.
+
+## Estructura
+
+```
+app.py                  Servidor web (http.server) + API JSON
+static/                 Interfaz (HTML/CSS/JS vanilla, en español)
+buffett/
+  data_sources.py       SEC EDGAR + Yahoo + universo S&P 500 (con caché y rate-limit SEC)
+  metrics.py            XBRL -> series anuales, ratios y agregados 5 años
+  valuation.py          DCF de owner earnings -> rango de valor intrínseco
+  scoring.py            Score Buffett por bloques + veredicto + riesgos + «too hard»
+  prompts.py            Memo por empresa (master prompt + datos) y catálogo de recursos
+  resources.json        Los 127 recursos de hft.md (prompts CC0 incluidos, con su texto)
+  engine.py             Orquestación del escaneo (paralelo, con progreso)
+  cli.py                Comandos scan / analyze / resources
+tests/test_engine_logic.py   Tests con empresas sintéticas (buena y mala)
+data/cache/             Caché local (se crea sola; último escaneo en data/last_scan.json)
+```
+
+## Tests
+
+```powershell
+python tests\test_engine_logic.py
+```
+
+## Para continuar el desarrollo
+
+Lee **`CONTEXT.md`**: memoria completa del proyecto (arquitectura, decisiones de diseño,
+metodología de scoring con pesos y umbrales exactos, fuentes y caché, casos borde ya
+corregidos —McDonald's, Visa, Berkshire, BlackRock—, historial de tareas, problemas
+conocidos y pendientes priorizados). Está pensado para que cualquier IA pueda retomar
+el trabajo sin re-derivar nada.
+
+## Licencias y fuentes
+
+- Prompts y checklist de hft.md: **CC0** (declarado en la página). Este repo los incluye en `resources.json` con atribución a hft.md.
+- Skills/agentes de GitHub: **solo enlazados**, cada uno conserva su licencia (MIT, GPL, Apache o «sin licencia»); no se copia su código.
+- Cartas y escritos de Berkshire: enlace a berkshirehathaway.com (copyright de Berkshire; no se reproducen).
+- Datos: SEC EDGAR (uso público) y Yahoo Finance.
