@@ -149,6 +149,8 @@ Margen bruto/operativo/neto, ROE (simple y con promedio), ROA, **ROIC** ≈ EBIT
 invertido (t = tipo efectivo acotado a [0, 45 %], defecto 21 %; capital = patrimonio +
 deuda − caja), EBITDA = EBIT + depreciación. Deuda total: `ltDebt + stDebt`, salvo que falten o que la cifra
 única (`debtTotal`) sea > 1,5 veces mayor (ORCL, APD, DPZ…); `debtPartial` es una sola clase de deuda y se avisa.
+Si no hay saldo pero sí indicios (`scoring.hidden_debt`: vencimientos, emisiones o intereses), es un hueco crítico: no puede
+ser «excelente», y sin intereses actuales el balance queda en s/d. Sin indicios no se penaliza (LULU, DECK, ANET).
 Sin beneficio antes de impuestos, se reconstruye como beneficio neto + impuestos. Sin amortización no hay EBITDA
 (`None`). Sin `OperatingIncomeLoss`, EBIT = beneficio
 antes de impuestos + intereses (`ebitDerived`), nunca el beneficio neto; deuda/EBITDA, cobertura de intereses,
@@ -465,6 +467,9 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
 14. **Constructoras y deuda (2026-12-22):** método propio con la crisis de 2008; deuda infravalorada corregida
     (ORCL figuraba con 7 mil M$ y tiene 130 mil M$). 36 tests.
 
+15. **Deuda oculta (2026-12-22):** TXT deja de ser «excelente» por no poder verificar su balance; se leen
+    más etiquetas (convertibles, no garantizada). 37 tests.
+
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
 **P0 — robustez/corrección**
@@ -473,7 +478,8 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
   «observar») no encabece la lista de «interesantes»; o mostrar el bucket ya ordena.
 
 **P1 — valor analítico**
-- [ ] Deuda publicada solo por segmentos (F, GM, TXT, PCAR…): la API de la SEC no la da; hoy solo se avisa.
+- [ ] Deuda publicada solo por segmentos (F, GM, TXT, PCAR…): la API de la SEC no la da; hoy se avisa y se
+  impide el «excelente».
 - [ ] P/E y FCF yield «owner» usando owner earnings por acción normalizados como
   métrica principal junto al P/E contable (caso ABBV).
 - [ ] Señales complementarias sin romper el método: dividendos y su cobertura con

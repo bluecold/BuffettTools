@@ -493,6 +493,28 @@ def test_partial_debt_and_missing_pretax():
     assert compute_metrics(y)["years"][-1]["totalDebt"] == compute_metrics(great_company_years())["years"][-1]["totalDebt"]
 
 
+def test_hidden_debt_blocks_excellent_but_no_debt_does_not():
+    def run(**last):
+        y = great_company_years()
+        for d in y.values():
+            for k in ("ltDebt", "stDebt"):
+                d.pop(k, None)
+        y[2025].pop("interestExpense", None)
+        y[2025].update(last)
+        return score_company(compute_metrics(y), 100.0, "Tecnología")
+    clean = run()                                   # sin deuda y sin indicios: no se penaliza
+    assert clean["bucket"] == "excelente" and clean["dataQuality"]["critical"] == []
+    hidden = run(debtEvidence=great_company_years()[2025]["assets"] * 0.03)
+    assert hidden["bucket"] != "excelente" and hidden["subs"]["balance"] is None
+    assert any("tiene deuda" in x for x in hidden["dataQuality"]["critical"])
+    assert run(debtPartial=0.0, convertibleCurrent=350e6)["dataQuality"]["critical"] == []
+    y = great_company_years()
+    y[2025].update(ltDebt=None, stDebt=None, debtPartial=0.0, convertibleCurrent=350e6)
+    assert compute_metrics(y)["years"][-1]["totalDebt"] == 350e6
+    known = run(debtPartial=1e6, debtEvidence=1e12)  # hay saldo: no está oculta
+    assert not known["dataQuality"]["critical"]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_") and callable(v)]
     for t in tests:

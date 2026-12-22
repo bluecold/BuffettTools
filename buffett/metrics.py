@@ -40,7 +40,15 @@ CONCEPTS: dict[str, list[str]] = {
     "debtTotal": ["DebtLongtermAndShorttermCombinedAmount", "DebtAndCapitalLeaseObligations",
                   "DebtInstrumentCarryingAmount", "NotesPayable"],
     # Solo una clase de deuda: mejor que nada, pero se avisa de que puede faltar otra.
-    "debtPartial": ["LongTermNotesPayable", "UnsecuredLongTermDebt", "SeniorNotes"],
+    "debtPartial": ["LongTermNotesPayable", "UnsecuredLongTermDebt", "SeniorNotes",
+                    "UnsecuredDebt", "ConvertibleLongTermNotesPayable", "ConvertibleDebtNoncurrent",
+                    "OtherLongTermDebtNoncurrent"],
+    "convertibleCurrent": ["ConvertibleDebtCurrent"],
+    # Indicios de que hay deuda aunque no se publique el saldo (TXT, PCAR, GM, F).
+    "debtEvidence": ["LongTermDebtMaturitiesRepaymentsOfPrincipalInYearTwo",
+                     "LongTermDebtMaturitiesRepaymentsOfPrincipalInYearThree",
+                     "ProceedsFromIssuanceOfLongTermDebt", "ProceedsFromDebtMaturingInMoreThanThreeMonths",
+                     "ProceedsFromIssuanceOfDebt"],
     # Constructoras: interés devengado, incluido el que se activa en el inventario.
     "interestIncurred": ["InterestCostsIncurred", "RealEstateInventoryCapitalizedInterestCostsIncurred"],
     "interestExpense": ["InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt",
@@ -67,7 +75,7 @@ SHARE_FIELDS = ("sharesDiluted", "sharesBasic")
 FLOW_FIELDS = ("revenue", "netIncome", "ocf")
 
 # Subir al cambiar CONCEPTS o la extracción: invalida sola la caché data/cache/sec_*.json.
-METRICS_VERSION = 6
+METRICS_VERSION = 7
 
 
 def _period_year(end_str: str) -> int | None:
@@ -351,6 +359,8 @@ def compute_metrics(years: dict[int, dict[str, float]], shares_latest: dict | No
         if total is not None and (debt is None or total > 1.5 * debt):
             debt = total
         partial = d.get("debtPartial")
+        if d.get("convertibleCurrent"):
+            partial = (partial or 0) + d["convertibleCurrent"]
         if partial is not None and (debt is None or partial > 1.5 * debt):
             debt = partial
             row["debtIsPartial"] = True

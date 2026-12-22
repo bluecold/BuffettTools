@@ -54,8 +54,16 @@ def _wavg(pairs):
 
 # Subir al cambiar pesos, umbrales o métodos: el historial avisa de que un cambio de
 # veredicto puede deberse al método y no a la empresa.
-METHOD_VERSION = 6
+METHOD_VERSION = 7
 MIN_VALUATION = 45  # por debajo, el precio ya no es «justo»: esperar
+
+
+def hidden_debt(latest: dict) -> bool:
+    """Hay indicios de deuda (vencimientos, emisiones o intereses) pero no su saldo."""
+    if latest.get("totalDebt") is not None:
+        return False
+    return (abs(latest.get("debtEvidence") or 0) > 0.01 * (latest.get("assets") or float("inf"))
+            or abs(latest.get("interestExpense") or 0) > max(0.01 * abs(latest.get("ebit") or 0), 1e6))
 
 
 def data_quality(metrics: dict, shares, per_share_unreliable: bool, kind: str,
@@ -95,9 +103,10 @@ def data_quality(metrics: dict, shares, per_share_unreliable: bool, kind: str,
         if latest.get("ebit") is not None and latest.get("ebitda") is None:
             minor.append("sin amortización: deuda/EBITDA no calculable")
         if latest.get("totalDebt") is None:
-            pays = abs(latest.get("interestExpense") or 0) > 0.01 * abs(latest.get("ebit") or 0)
-            minor.append("deuda no etiquetada, pero paga intereses: revísala en el 10-K" if pays
-                         else "deuda no etiquetada (puede no tenerla)")
+            if hidden_debt(latest):
+                critical.append("tiene deuda, pero la SEC no da el saldo: revísala en el 10-K")
+            else:
+                minor.append("deuda no etiquetada (sin indicios de que la tenga)")
         if latest.get("interestExpense") is None:
             minor.append("sin gasto por intereses")
     if kind == "utility":
@@ -217,6 +226,9 @@ def score_company(metrics: dict, price, sector: str | None = None, split_factor:
             (scale(special["debtToCapital"], [(0.40, 100), (0.50, 80), (0.60, 52), (0.70, 20), (0.80, 0)]), 1.5)])
     else:
         balance, _ = _wavg([(lev_s, 3), (cov_s, 2), (deq_s, 1.5)])
+
+    if kind in GENERAL and hidden_debt(latest) and latest.get("interestExpense") is None:
+        balance = None  # ni saldo ni intereses actuales: una cobertura antigua no prueba nada
 
     # ---------- Valoración ----------
     shares = ((agg.get("sharesLatest") or {}).get("value")
