@@ -182,19 +182,28 @@ function updateSortHeaders() {
 
 // Orden por categoría: mejor primero con sortDir -1; dentro de cada una, siempre por score descendente.
 const BUCKET_RANK = { excelente: 6, interesante: 5, observar: 4, poco: 3, descartar: 2, too_hard: 1 };
+// Filtros por indicador: [id del desplegable, valor de la empresa que se compara]
+const statusOf = (r, k) => r.indicators?.[k]?.status || "s/d";
+const INDICATOR_FILTERS = [
+  ["fMoat", r => statusOf(r, "moatTrend")], ["fRetained", r => statusOf(r, "retainedDollar")],
+  ["fBuyback", r => statusOf(r, "buybacks")],
+  ["fAccounting", r => r.indicators?.accounting?.flags?.length ? "con alertas" : statusOf(r, "accounting")],
+];
 function filtered() {
   const txt = $("#fText").value.trim().toLowerCase();
   const sec = $("#fSector").value, bucket = $("#fBucket").value;
   const minS = Number($("#fScore").value), maxPE = $("#fPE").value ? Number($("#fPE").value) : null;
   const onlyMos = $("#fMOS").checked;
+  const byIndicator = INDICATOR_FILTERS.map(([id, get]) => [$("#" + id).value, get]).filter(([v]) => v);
   let rows = state.results.filter(r => {
     if (r.status !== "ok") return false;
     if (txt && !(r.ticker + " " + (r.name || "")).toLowerCase().includes(txt)) return false;
     if (sec && r.sector !== sec) return false;
     if (bucket && r.bucket !== bucket) return false;
-    if ((r.score ?? -1) < minS) return false;
+    if (minS > 0 && (r.score ?? -1) < minS) return false;  // con mínimo 0 se ven también las que no tienen nota
     if (maxPE != null && !(r.valuation && r.valuation.pe != null && r.valuation.pe <= maxPE)) return false;
     if (onlyMos && !(r.valuation && r.valuation.marginOfSafetyLow > 0)) return false;
+    if (!byIndicator.every(([v, get]) => get(r) === v)) return false;
     return true;
   });
   const key = state.sortKey, dir = state.sortDir;
@@ -241,6 +250,7 @@ function clearFilters() {
   $("#fScoreVal").textContent = "0";
   $("#fPE").value = "";
   $("#fMOS").checked = false;
+  INDICATOR_FILTERS.forEach(([id]) => { $("#" + id).value = ""; });
   applyFilters();
 }
 
@@ -611,7 +621,7 @@ $("#btnCancel").onclick = cancelScan;
 $("#btnQuickAnalyze").onclick = quickAnalyze;
 $("#quickTicker").addEventListener("keydown", e => { if (e.key === "Enter") quickAnalyze(); });
 $("#customTickers").addEventListener("keydown", e => { if (e.key === "Enter") startScan(); });
-["fText", "fSector", "fBucket", "fMOS"].forEach(id => $("#" + id).addEventListener("input", applyFilters));
+["fText", "fSector", "fBucket", "fMOS", ...INDICATOR_FILTERS.map(([id]) => id)].forEach(id => $("#" + id).addEventListener("input", applyFilters));
 $("#fScore").addEventListener("input", () => { $("#fScoreVal").textContent = $("#fScore").value; applyFilters(); });
 $("#fPE").addEventListener("input", applyFilters);
 $("#btnClearFilters").onclick = clearFilters;
@@ -647,11 +657,13 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeDetail(
 $("#btnCSV").onclick = () => {
   const rows = filtered();
   const q = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const head = "ticker,nombre,sector,precio,score,veredicto,roic5,pe,fcfYield,margenSeguridadCons";
+  const head = "ticker,nombre,sector,precio,score,veredicto,roic5,pe,fcfYield,margenSeguridadCons,tendenciaFoso,dolarRetenido,precioRecompras,alertasContables";
   const csv = head + "\n" + rows.map(r => [
     q(r.ticker), q(r.name), q(r.sector), r.price ?? "",
     r.score ?? "", q(r.verdict), r.agg?.roicMedian5 ?? "",
-    r.valuation?.pe ?? "", r.valuation?.fcfYieldNorm ?? "", r.valuation?.marginOfSafetyLow ?? ""
+    r.valuation?.pe ?? "", r.valuation?.fcfYieldNorm ?? "", r.valuation?.marginOfSafetyLow ?? "",
+    q(statusOf(r, "moatTrend")), q(statusOf(r, "retainedDollar")), q(statusOf(r, "buybacks")),
+    q((r.indicators?.accounting?.flags || []).map(g => g.text).join("; ") || statusOf(r, "accounting"))
   ].join(",")).join("\n");
   download("buffett-lens.csv", "\uFEFF" + csv, "text/csv;charset=utf-8");
 };

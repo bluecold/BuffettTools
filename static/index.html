@@ -81,6 +81,47 @@
           <input type="checkbox" id="fMOS"> Solo con margen de seguridad &gt; 0 (escenario conservador)
         </label>
       </div>
+      <p class="small" style="margin:.8rem 0 .3rem">Indicadores complementarios (no puntúan)</p>
+      <div class="row">
+        <label>Tendencia del foso
+          <select id="fMoat">
+            <option value="">Todos</option>
+            <option value="se ensancha">Se ensancha</option>
+            <option value="estable">Estable</option>
+            <option value="mixta">Mixta</option>
+            <option value="se estrecha">Se estrecha</option>
+            <option value="s/d">Sin dato o no aplica</option>
+          </select>
+        </label>
+        <label>Dólar retenido
+          <select id="fRetained">
+            <option value="">Todos</option>
+            <option value="alto">Alto</option>
+            <option value="suficiente">Suficiente</option>
+            <option value="bajo">Bajo</option>
+            <option value="negativo">Negativo</option>
+            <option value="reparte casi todo">Reparte casi todo</option>
+            <option value="s/d">Sin dato o no aplica</option>
+          </select>
+        </label>
+        <label>Precio de las recompras
+          <select id="fBuyback">
+            <option value="">Todos</option>
+            <option value="por debajo del valor central">Por debajo del valor central</option>
+            <option value="entre el valor central y el optimista">Entre el valor central y el optimista</option>
+            <option value="por encima del valor optimista">Por encima del valor optimista</option>
+            <option value="s/d">Sin dato o no aplica</option>
+          </select>
+        </label>
+        <label>Alertas contables
+          <select id="fAccounting">
+            <option value="">Todos</option>
+            <option value="sin alertas">Sin alertas</option>
+            <option value="con alertas">Con alertas</option>
+            <option value="s/d">Sin dato o no aplica</option>
+          </select>
+        </label>
+      </div>
       <div class="row" style="margin-top:.6rem;align-items:center">
         <button class="secondary" id="btnCSV">⬇ Exportar CSV (filtrados)</button>
         <button class="ghost" id="btnClearFilters">↺ Limpiar filtros</button>

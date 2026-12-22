@@ -19,7 +19,7 @@
 1. `git status` y `git log --oneline | head`: todo está en `main`; remoto `origin` = https://github.com/bluecold/BuffettTools (**público**: nada privado en los commits).
 2. `python tests\test_engine_logic.py` → debe acabar en «OK todos los tests (44/44)».
 3. Lee §1 (estado), §9 (trampas de los datos), §12 (pendientes) y §13 (cómo hacer un cambio). El resto es consulta.
-4. **Lo siguiente:** elegir en §12 (IFRS y alertas contables ya están hechos, §11.19-20).
+4. **Lo siguiente:** elegir en §12 (IFRS y alertas contables ya están hechos, §11.19-21).
 
 **Cómo trabaja el usuario:** habla español, suele pedir «continúa con tu sugerencia» y espera que se avance sin
 muchas preguntas, con comprobaciones reales y un resumen final claro, incluido lo que no se ha podido verificar.
@@ -540,6 +540,10 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
 
 20. **Alertas contables informativas (2026-12-22):** 70 de 503 empresas con alguna (fondo de comercio 37, cobros 16, inventario 12, caja 12);
     0 notas cambian. De paso, los riesgos del paso 7 vuelven a verse en su color (`.check span` lo pisaba).
+
+21. **Filtros por indicador (2026-12-22):** cuatro desplegables (`INDICATOR_FILTERS` en `app.js`) y cuatro columnas nuevas en el CSV de la
+    web. «Sin dato o no aplica» es una opción propia: «sin alertas» no incluye a las no revisadas. Corregido: con score mínimo 0 se
+    ocultaban las empresas sin nota (HONA, VYLR).
 
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
