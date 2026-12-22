@@ -226,7 +226,8 @@ Método de cíclicas más un contraste con toda la historia disponible (desde 20
 inmobiliaria se lleva patrimonio, no solo beneficio:
 
 - **Valoración**: se añade P/VC frente a valor contable × (ROE medio desde 2008 − g)/(r − g), con el mismo
-  peso que el DCF. El ROE medio (no la mediana) para que la crisis cuente; tope del 20 %.
+  peso que el DCF. ROE medio y no mediana, para que la crisis cuente: el menor entre
+  la media anual y el agregado (beneficio total / patrimonio total); tope del 20 %.
 - **Consistencia**: el peor ROE de toda la historia sustituye al peor margen de 10 años, con peso doble.
 - **Cobertura**: con el interés devengado; el activado en inventario sale por el coste de ventas.
 - No puede ser «excelente» si cotiza por encima del rango contable o si su historia no llega a 2009.

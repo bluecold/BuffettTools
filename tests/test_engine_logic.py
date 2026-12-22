@@ -456,7 +456,7 @@ def builder_years(bust):
     """18 años; con bust, 2008-2010 en pérdidas y patrimonio que cae."""
     equity, out = 12e9, {}
     for y in range(2008, 2026):
-        ni = -1.5e9 if bust and y <= 2010 else 1e9
+        ni = -2.5e9 if bust and y <= 2010 else 1e9
         equity += ni - (0.6e9 if ni > 0 else 0)
         out[y] = {"revenue": 10e9, "netIncome": ni, "tax": 0.25e9 if ni > 0 else 0, "equity": equity, "assets": equity * 1.6,
                   "cash": 1e9, "ltDebt": 40e6, "debtTotal": 2e9, "interestExpense": 1e6, "interestIncurred": 100e6,

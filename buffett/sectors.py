@@ -163,7 +163,7 @@ def homebuilder_metrics(metrics: dict, split_factor: float = 1.0) -> dict | None
     cycle = cycle_metrics(metrics)
     if cycle is None:
         return None
-    roe, prev = [], None
+    roe, prev, earned, capital = [], None, 0.0, 0.0
     for r in metrics["years"]:
         eq, ni = r.get("equity"), r.get("netIncome")
         if eq is None or ni is None:
@@ -172,6 +172,7 @@ def homebuilder_metrics(metrics: dict, split_factor: float = 1.0) -> dict | None
         opening = prev if prev is not None else eq - ni
         if eq > 0 and opening > 0:
             roe.append((r["year"], ni / ((eq + opening) / 2)))
+            earned, capital = earned + ni, capital + (eq + opening) / 2
         prev = eq
     rows = _window(metrics, 10)
     coverage = [r["ebit"] / r["interestIncurred"] for r in rows if r.get("ebit") is not None and r.get("interestIncurred")]
@@ -180,7 +181,9 @@ def homebuilder_metrics(metrics: dict, split_factor: float = 1.0) -> dict | None
         cycle["agg"]["interestCoverageMedian5"] = st.median(coverage)
     worst = min(roe, key=lambda p: p[1], default=(None, None))
     fin = financial_metrics(metrics, split_factor)
-    mean = st.mean(v for _, v in roe) if len(roe) >= MIN_CYCLE_YEARS else None
+    # El menor de dos: la media anual se infla tras una crisis (mismo beneficio, menos patrimonio) y
+    # la agregada diluye la crisis si la empresa ha crecido mucho desde entonces.
+    mean = min(st.mean(v for _, v in roe), earned / capital) if len(roe) >= MIN_CYCLE_YEARS else None
     return {**cycle, "bookValuePerShare": fin["bookValuePerShare"], "bvpsCagr5": fin["bvpsCagr5"],
             "roeLong": mean, "roeYears": len(roe), "roeFrom": roe[0][0] if roe else None,
             "worstRoe": worst[1], "worstRoeYear": worst[0], "coversBust": bool(roe) and roe[0][0] <= 2009,
