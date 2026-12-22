@@ -60,6 +60,7 @@ CURATED_SUB = {"JPM": "Diversified Banks", "BAC": "Diversified Banks", "AXP": "C
                "SLB": "Oil & Gas Equipment & Services", "NEM": "Gold", "FCX": "Copper",
                "CAT": "Construction Machinery & Heavy Transportation Equipment", "DE": "Agricultural & Farm Machinery",
                **dict.fromkeys(("NVDA", "AVGO", "TXN", "QCOM", "AMD"), "Semiconductors"),
+               **dict.fromkeys(("DUK", "SO"), "Electric Utilities"), "NEE": "Multi-Utilities",
                "AMT": "Telecom Tower REITs", "PLD": "Industrial REITs", "EQIX": "Data Center REITs"}
 
 

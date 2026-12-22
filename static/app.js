@@ -287,6 +287,12 @@ function sectorBlock(r) {
     ["ROE común (mediana 5a)", pct(m.roeCommonMedian5)], ["Patrimonio / activos", pct(m.equityToAssets)],
     ["Valor contable por acción", fmt(m.bookValuePerShare) + " $"], ["Crecimiento del valor contable", pct(m.bvpsCagr5)],
     ["P/VC", fmt(v.priceToBook)], ["ROE que descuenta el precio", pct(v.impliedRoe)]]);
+  if (r.kind === "utility") return `<h3>Método utility regulada</h3>` + kv([
+    ["ROE común (mediana 5a)", pct(m.roeCommonMedian5)], ["ROE que descuenta el precio", pct(v.impliedRoe)],
+    ["P/VC", fmt(v.priceToBook)], ["Valor contable por acción", fmt(m.bookValuePerShare) + " $"],
+    ["Crecimiento del beneficio/acción", pct(m.epsCagr)], ["Crecimiento del valor contable", pct(m.bvpsCagr5)],
+    ["Dividendo / beneficio", pct(m.payoutMedian5)], ["Deuda / capital", pct(m.debtToCapital)]]) +
+    `<p class="small">Su FCF negativo suele ser inversión en red que el regulador remunera, por eso no puntúa. Si el ROE que descuenta el precio supera con holgura al que obtiene, el precio ya da por hecho mucho crecimiento. El riesgo regulatorio y de incendios no se ve en estos datos.</p>`;
   if (r.kind === "reit") return `<h3>Método REIT</h3>` + kv([
     ["P/FFO", fmt(v.priceToFfo, 1)], ["FFO por acción (último año)", fmt(m.ffoPerShare) + " $"],
     ["Crecimiento FFO/acción", pct(m.ffoPerShareCagr5)], ["Dividendo / FFO", pct(m.payoutFfoMedian5)],

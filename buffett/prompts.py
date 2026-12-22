@@ -65,6 +65,11 @@ def build_memo(r: dict) -> str:
         lines.append(f"- Método {r.get('kindLabel')}: ROE común mediano 5a {_pct(sm.get('roeCommonMedian5'))} | patrimonio/activos "
                      f"{_pct(sm.get('equityToAssets'))} | P/VC {_num(val.get('priceToBook'))} | crecimiento valor contable/acción "
                      f"{_pct(sm.get('bvpsCagr5'))} | ROE que descuenta el precio {_pct(val.get('impliedRoe'))}")
+    elif r.get("kind") == "utility":
+        lines.append(f"- Método utility regulada: ROE común mediano 5a {_pct(sm.get('roeCommonMedian5'))} | P/VC {_num(val.get('priceToBook'))} | "
+                     f"ROE que descuenta el precio {_pct(val.get('impliedRoe'))} | crecimiento BPA {_pct(sm.get('epsCagr'))} | dividendo/beneficio "
+                     f"{_pct(sm.get('payoutMedian5'))} | deuda/capital {_pct(sm.get('debtToCapital'))}. El FCF negativo es inversión "
+                     "remunerada por tarifa: no se puntúa")
     elif r.get("kind") == "reit":
         lines.append(f"- Método REIT: P/FFO {_num(val.get('priceToFfo'), 1)} | FFO por acción {_num(sm.get('ffoPerShare'))} "
                      f"(crecimiento {_pct(sm.get('ffoPerShareCagr5'))}) | dividendo/FFO {_pct(sm.get('payoutFfoMedian5'))} | "

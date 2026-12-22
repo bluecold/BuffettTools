@@ -147,7 +147,8 @@ Si la empresa publica `Revenues` y además ingresos de contratos, manda el mayor
 
 Margen bruto/operativo/neto, ROE (simple y con promedio), ROA, **ROIC** ≈ EBIT·(1−t)/capital
 invertido (t = tipo efectivo acotado a [0, 45 %], defecto 21 %; capital = patrimonio +
-deuda − caja), EBITDA = EBIT + depreciación. Sin `OperatingIncomeLoss`, EBIT = beneficio
+deuda − caja), EBITDA = EBIT + depreciación. Sin amortización no hay EBITDA
+(`None`). Sin `OperatingIncomeLoss`, EBIT = beneficio
 antes de impuestos + intereses (`ebitDerived`), nunca el beneficio neto; deuda/EBITDA, cobertura de intereses,
 deuda/patrimonio, **FCF** = OCF − capex, **owner earnings** = FCF − SBC
 (retribución en acciones tratada como coste real del socio), conversión FCF/beneficio.
@@ -216,6 +217,19 @@ LYB por ticker. Usan el método general con estos cambios:
 - **Fase**: margen operativo actual / mediana > 1,25 «alta», < 0,8 «baja». En la baja no puede ser
   «excelente»: no se distingue un valle de un deterioro permanente.
 - Con menos de 7 años de datos se usa el método general y se avisa.
+
+### Utilities reguladas (`kind = utility`)
+
+Eléctricas, gas, agua y multiservicios. VST, CEG y NRG venden a precio de mercado: van como cíclicas.
+El FCF negativo es inversión en red remunerada por tarifa, así que ni FCF ni ROIC puntúan.
+
+- Calidad: ROE común (9-11 % es lo que suele autorizar el regulador) y margen operativo.
+- Consistencia: beneficio > 0, estabilidad del ROE, valor contable/acción al alza.
+- Balance: deuda/EBITDA (5× aceptable, 7× alerta), cobertura, deuda/capital.
+- Valoración: P/E con la escala general y valor contable × (ROE−g)/(r−g) con los descuentos del DCF
+  (10/9/8 %). No se rebaja la exigencia: casi todas salen caras («esperar mejor precio») a propósito.
+- Gestión: dividendo/beneficio, dilución, SBC. Crecimiento: beneficio/acción entre medias de 3 años y valor contable.
+- Nunca «excelente»: el riesgo regulatorio y de incendios no se ve en estos datos.
 
 ### Veredicto y puertas («too hard pile»)
 
@@ -430,6 +444,9 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
 12. **Empresas cíclicas (2026-12-22):** normalización a 10 años, fase del ciclo en ficha y memo; las escisiones
     de Yahoo dejan de contarse como splits. 31 tests.
 
+13. **Utilities reguladas (2026-12-22):** método propio; la amortización ausente deja de contar como 0 en el
+    EBITDA (PCG, PEG…). 34 tests.
+
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
 **P0 — robustez/corrección**
@@ -440,7 +457,6 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
 **P1 — valor analítico**
 - [ ] Constructoras (NVR, PHM, DHI…): la ventana de 10 años no incluye 2008 y varias no etiquetan el
   resultado operativo; faltaría P/VC como contraste.
-- [ ] Umbrales propios para utilities (negocio regulado, FCF negativo por inversión).
 - [ ] P/E y FCF yield «owner» usando owner earnings por acción normalizados como
   métrica principal junto al P/E contable (caso ABBV).
 - [ ] Señales complementarias sin romper el método: dividendos y su cobertura con

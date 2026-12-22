@@ -60,7 +60,7 @@ SHARE_FIELDS = ("sharesDiluted", "sharesBasic")
 FLOW_FIELDS = ("revenue", "netIncome", "ocf")
 
 # Subir al cambiar CONCEPTS o la extracción: invalida sola la caché data/cache/sec_*.json.
-METRICS_VERSION = 4
+METRICS_VERSION = 5
 
 
 def _period_year(end_str: str) -> int | None:
@@ -361,8 +361,10 @@ def compute_metrics(years: dict[int, dict[str, float]], shares_latest: dict | No
                 invested = equity if equity > 0 else None
         row["investedCapital"] = invested
         row["roic"] = _safe_div(ebit * (1 - tax_rate), invested) if ebit is not None else None
-        dep = d.get("depreciation") or 0
-        row["ebitda"] = (ebit + dep) if ebit is not None else None
+        row["ebit"] = ebit
+        dep = d.get("depreciation")
+        # Sin amortización no hay EBITDA: suponerla 0 exagera el apalancamiento.
+        row["ebitda"] = (ebit + dep) if (ebit is not None and dep is not None) else None
         cov = _safe_div(ebit, d.get("interestExpense"))
         row["interestCoverage"] = cov
         row["debtToEbitda"] = (_safe_div(debt, row["ebitda"])

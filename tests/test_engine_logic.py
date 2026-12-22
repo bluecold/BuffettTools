@@ -413,6 +413,42 @@ def test_cyclical_short_history_and_classification():
     assert kinds["EOG"] == kinds["CAT"] == "cyclical" and kinds["KO"] == "industrial"
 
 
+def utility_years():
+    return {y: {"revenue": 10e9 * 1.04 ** i, "operatingIncome": 2.4e9 * 1.05 ** i, "netIncome": 1.1e9 * 1.05 ** i,
+                "pretaxIncome": 1.4e9 * 1.05 ** i, "tax": 3e8, "ocf": 3e9 * 1.05 ** i, "capex": 5e9 * 1.05 ** i,
+                "depreciation": 1.3e9 * 1.05 ** i, "assets": 45e9 * 1.05 ** i, "equity": 10.5e9 * 1.05 ** i,
+                "ltDebt": 17e9 * 1.05 ** i, "interestExpense": 8e8 * 1.05 ** i, "dividendsPaid": 7e8 * 1.05 ** i,
+                "sharesDiluted": 200e6} for i, y in enumerate(range(2016, 2026))}
+
+
+def test_utility_negative_fcf_is_not_penalized():
+    m = compute_metrics(utility_years())
+    assert m["agg"]["fcfPositiveRatio5"] == 0
+    general, u = (score_company(m, 100.0, kind=k) for k in ("industrial", "utility"))
+    assert u["subs"]["consistenciaOwner"] > 80 > general["subs"]["consistenciaOwner"]
+    assert not any("flujo de caja libre" in x for x in u["risks"])
+    assert u["valuation"]["range"]["method"] == "roe_pb" and u["valuation"]["fcfYieldNorm"] is None
+    assert abs(u["sectorMetrics"]["epsCagr"] - 0.05) < 0.001
+    assert score_company(m, 60.0, kind="utility")["bucket"] == "interesante"  # nunca «excelente»
+    # Una utility cara sigue siendo cara
+    assert "esperar mejor precio" in score_company(m, 300.0, kind="utility")["verdict"]
+
+
+def test_utility_classification():
+    c = sectors.classify
+    assert c("DUK", "Utilities", "Electric Utilities") == c("X", "", "", 4911) == c("X", "Utilities") == "utility"
+    assert c("VST", "Utilities", "Electric Utilities") == c("NRG", "Utilities", "Independent Power Producers & Energy Traders") == "cyclical"
+
+
+def test_missing_depreciation_is_not_zero():
+    yrs = great_company_years()
+    del yrs[2025]["depreciation"]
+    m = compute_metrics(yrs)
+    assert m["agg"]["latest"]["ebitda"] is None and m["agg"]["latest"]["ebit"] is not None
+    q = score_company(m, 150.0, "Tecnología")["dataQuality"]
+    assert not q["critical"] and any("amortización" in x for x in q["minor"])
+
+
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_") and callable(v)]
     for t in tests:

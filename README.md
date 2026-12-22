@@ -44,12 +44,14 @@ con tu **watchlist** en el navegador (★) y un **memo por empresa** listo para 
 
 - **Bancos, crédito y brókeres:** ROE, ROA, patrimonio/activos, valor contable por acción y P/VC justificado por el ROE.
 - **Aseguradoras y holdings:** igual, con margen neto en lugar de ROA.
+- **Utilities reguladas:** ROE, valor contable, dividendo/beneficio y deuda con umbrales propios; su FCF negativo
+  (inversión en red) no penaliza.
 - **REIT:** FFO aproximado (beneficio + amortización − plusvalías), P/FFO, dividendo/FFO y deuda.
 - **Cíclicas** (energía, metales, automóvil, constructoras, semiconductores…): método general, pero con el beneficio
   de mitad de un ciclo de 10 años, para que no parezcan baratas en el pico.
 - **Resto** (incluidos V, MA, bolsas, brókeres de seguros y gestoras): método general con DCF.
 
-Los de bancos, aseguradoras y REIT son aproximaciones y no pueden dar «Excelente»: los créditos, las reservas y los inmuebles no se ven en estos datos.
+Los de bancos, aseguradoras, utilities y REIT son aproximaciones y no pueden dar «Excelente»: los créditos, las reservas, los inmuebles y el regulador no se ven en estos datos.
 
 **Además:** qué crecimiento descuenta el precio (DCF inverso) y tabla de sensibilidad en cada ficha, comparador de 2-3 empresas,
 y cambios respecto al escaneo anterior, con tu watchlist primero.
@@ -94,7 +96,7 @@ buffett/
   metrics.py            XBRL -> series anuales, ratios y agregados 5 años
   valuation.py          DCF de owner earnings -> rango de valor intrínseco
   scoring.py            Score Buffett por bloques + veredicto + riesgos + «too hard»
-  sectors.py            Métodos de bancos, aseguradoras y REIT
+  sectors.py            Métodos de bancos, aseguradoras, cíclicas, utilities y REIT
   history.py            Historial de escaneos y cambios
   prompts.py            Memo por empresa (master prompt + datos) y catálogo de recursos
   resources.json        Los 127 recursos de hft.md (prompts CC0 incluidos, con su texto)

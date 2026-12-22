@@ -5,6 +5,8 @@ El FCF y la deuda/EBITDA no describen a un banco, una aseguradora o un REIT:
   P/VC justificado por el ROE = (ROE − g) / (r − g).
 - Cíclica (energía, metales, automóvil, constructoras, semiconductores…): método general, pero
   con márgenes medianos de 10 años sobre ingresos normales, no con los del último trienio.
+- Utility regulada: ROE autorizado, P/E y valor contable, deuda con umbrales propios. Su FCF
+  negativo es inversión que el regulador remunera, no mal negocio.
 - REIT: FFO ≈ beneficio + amortización − plusvalías por ventas de inmuebles, y P/FFO.
 """
 from __future__ import annotations
@@ -12,7 +14,8 @@ from __future__ import annotations
 import statistics as st
 
 KIND_LABELS = {"industrial": "general", "cyclical": "cíclica (ciclo de 10 años)", "bank": "banco / crédito / bróker",
-               "insurer": "aseguradora / holding", "reit": "REIT inmobiliario"}
+               "insurer": "aseguradora / holding", "reit": "REIT inmobiliario",
+               "utility": "utility regulada"}
 
 # Clasificadas por GICS como gestoras, pero con balance de aseguradora.
 KIND_OVERRIDES = {"AMP": "insurer", "APO": "insurer", "KKR": "insurer", "BRK-B": "insurer", "BRK-A": "insurer",
@@ -21,9 +24,10 @@ KIND_OVERRIDES = {"AMP": "insurer", "APO": "insurer", "KKR": "insurer", "BRK-B":
 CYCLICAL_SUBS = ("oil & gas exploration", "oil & gas equipment", "oil & gas refining", "integrated oil",
                  "commodity chemicals", "fertilizers", "steel", "copper", "gold", "passenger airlines",
                  "automobile manufacturers", "automotive parts", "homebuilding", "construction machinery",
-                 "agricultural & farm machinery", "semiconductor", "casinos")
+                 "agricultural & farm machinery", "semiconductor", "casinos", "independent power")
 # Cíclicas dentro de subsectores que en conjunto no lo son: cruceros, memorias, litio, petroquímica.
-KIND_OVERRIDES |= dict.fromkeys(("RCL", "CCL", "NCLH", "WDC", "STX", "SNDK", "ALB", "LYB"), "cyclical")
+KIND_OVERRIDES |= dict.fromkeys(("RCL", "CCL", "NCLH", "WDC", "STX", "SNDK", "ALB", "LYB",
+                                 "VST", "CEG"), "cyclical")  # las dos últimas generan a precio de mercado
 CYCLICAL_SIC = ((1000, 1499), (1531, 1531), (2911, 2911), (3310, 3399), (3510, 3537), (3559, 3559),
                 (3674, 3674), (3711, 3716), (4512, 4512))
 GENERAL = ("industrial", "cyclical")  # usan FCF, ROIC y DCF
@@ -32,7 +36,7 @@ MAX_ROE = 0.20  # un ROE superior suele deberse a patrimonio reducido por recomp
 
 
 def classify(ticker: str = "", sector: str | None = "", sub: str | None = "", sic: int | None = None) -> str:
-    """industrial | cyclical | bank | insurer | reit. GICS si se conoce; si no, el código SIC de la SEC."""
+    """industrial | cyclical | bank | insurer | reit | utility. GICS si se conoce; si no, el código SIC de la SEC."""
     if ticker in KIND_OVERRIDES:
         return KIND_OVERRIDES[ticker]
     sector, sub = (sector or "").lower(), (sub or "").lower()
@@ -48,6 +52,8 @@ def classify(ticker: str = "", sector: str | None = "", sub: str | None = "", si
             return "bank"
         if any(k in sub for k in CYCLICAL_SUBS):
             return "cyclical"
+        if "utilities" in sub:
+            return "utility"
         return "industrial"  # pagos, bolsas, datos, gestoras, servicios inmobiliarios
     if sic:
         if 6000 <= sic <= 6211:
@@ -56,11 +62,15 @@ def classify(ticker: str = "", sector: str | None = "", sub: str | None = "", si
             return "insurer"
         if any(a <= sic <= b for a, b in CYCLICAL_SIC):
             return "cyclical"
+        if 4911 <= sic <= 4941:
+            return "utility"
         return "reit" if sic == 6798 else "industrial"
     if any(k in sector for k in ("insurance", "seguro")):
         return "insurer"
     if any(k in sector for k in ("financial", "financier", "banc")):
         return "bank"
+    if "utilities" in sector:
+        return "utility"
     return "reit" if "real estate" in sector or "reit" in sector else "industrial"
 
 
@@ -170,7 +180,33 @@ def financial_metrics(metrics: dict, split_factor: float = 1.0) -> dict:
                              if len(bvps) >= 3 else None)}
 
 
-def roe_range(bvps, roe) -> dict | None:
+def utility_metrics(metrics: dict, split_factor: float = 1.0) -> dict:
+    out = financial_metrics(metrics, split_factor)
+    rows = _window(metrics, 7)
+    eps, payout = [], []
+    for r in rows:
+        ni, shares = r.get("netIncome"), r.get("sharesDiluted") or r.get("sharesBasic")
+        if ni is not None and shares:
+            eps.append((r["year"], ni / (shares * split_factor)))
+        if ni and ni > 0 and r.get("dividendsPaid"):
+            payout.append(abs(r["dividendsPaid"]) / ni)
+    # Entre medias de 3 años: los cargos por incendios o cierres distorsionan un año suelto.
+    growth = None
+    if len(eps) >= 6:
+        (y0, v0), (y1, v1) = ((st.mean(p[0] for p in g), st.mean(p[1] for p in g)) for g in (eps[:3], eps[-3:]))
+        growth = (v1 / v0) ** (1 / (y1 - y0)) - 1 if v0 > 0 and v1 > 0 else None
+    last = rows[-1] if rows else {}
+    debt, equity = last.get("totalDebt"), last.get("equity")
+    return {**out, "epsCagr": growth, "payoutMedian5": _median(payout[-5:]),
+            "debtToCapital": debt / (debt + equity) if debt is not None and equity and equity > 0 else None}
+
+
+# (escenario, descuento r, crecimiento g). Las utilities usan los descuentos del DCF general.
+FINANCIAL_SCENARIOS = (("low", 0.11, 0.02), ("base", 0.10, 0.03), ("high", 0.09, 0.03))
+UTILITY_SCENARIOS = (("low", 0.10, 0.03), ("base", 0.09, 0.035), ("high", 0.08, 0.04))
+
+
+def roe_range(bvps, roe, scenarios=FINANCIAL_SCENARIOS) -> dict | None:
     """Rango de valor por acción = valor contable × P/VC justificado por el ROE normalizado."""
     if not bvps or bvps <= 0 or roe is None:
         return None
@@ -178,7 +214,7 @@ def roe_range(bvps, roe) -> dict | None:
         return {"valid": False, "method": "roe_pb", "reason": "ROE normalizado ≤ 0"}
     used = min(roe, MAX_ROE)
     out = {"valid": True, "method": "roe_pb", "roeUsed": used, "bookValuePerShare": bvps}
-    for name, r, g in (("low", 0.11, 0.02), ("base", 0.10, 0.03), ("high", 0.09, 0.03)):
+    for name, r, g in scenarios:
         out[name] = bvps * max(0.0, (used - g) / (r - g))
         out[name + "Params"] = {"g": g, "discount": r}
     if out["low"] <= 0:
@@ -186,9 +222,10 @@ def roe_range(bvps, roe) -> dict | None:
     return out
 
 
-def implied_roe(price, bvps):
-    """ROE que descuenta el precio con el escenario central (descuento 10 %, crecimiento 3 %)."""
-    return price / bvps * 0.07 + 0.03 if price and bvps and bvps > 0 else None
+def implied_roe(price, bvps, scenarios=FINANCIAL_SCENARIOS):
+    """ROE que descuenta el precio con el escenario central."""
+    _, r, g = scenarios[1]
+    return price / bvps * (r - g) + g if price and bvps and bvps > 0 else None
 
 
 def reit_metrics(metrics: dict, split_factor: float = 1.0) -> dict:
