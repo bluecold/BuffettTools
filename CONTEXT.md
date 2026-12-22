@@ -16,10 +16,10 @@
 
 ## 0. Retomar el trabajo en 5 minutos
 
-1. `git status` y `git log --oneline | head`: todo está en `main` y no hay remoto (el repo solo existe en este PC).
+1. `git status` y `git log --oneline | head`: todo está en `main`; remoto `origin` = https://github.com/bluecold/BuffettTools (**público**: nada privado en los commits).
 2. `python tests\test_engine_logic.py` → debe acabar en «OK todos los tests (37/37)».
 3. Lee §1 (estado), §9 (trampas de los datos), §12 (pendientes) y §13 (cómo hacer un cambio). El resto es consulta.
-4. **Lo siguiente:** emisores en IFRS (primer punto de §12) y, con permiso del usuario, una copia fuera de este PC.
+4. **Lo siguiente:** emisores en IFRS (primer punto de §12).
 
 **Cómo trabaja el usuario:** habla español, suele pedir «continúa con tu sugerencia» y espera que se avance sin
 muchas preguntas, con comprobaciones reales y un resumen final claro, incluido lo que no se ha podido verificar.
@@ -523,7 +523,7 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
 - [ ] Borrar las ramas ya fusionadas (`ciclicas`, `utilities`, `constructoras`, `deuda-oculta`, `mejoras`,
   `correcciones-datos`) y regenerar o quitar `data/interesantes.csv`, si el usuario quiere.
 - [ ] Tests de la API (mockeando red).
-- [ ] Subir el proyecto a un remoto (hoy no hay copia fuera de este PC; pedir permiso al usuario antes); considerar `Dockerfile` (python:3-alpine basta).
+- [ ] Considerar `Dockerfile` (python:3-alpine basta).
 - [ ] Caché en SQLite si se quiere escanear el S&P 500 a diario (hoy: JSON por ticker, ok).
 - [ ] Refresco programado (cron local) del `last_scan.json` y expiración visible de datos.
 - [ ] i18n EN/ES si se comparte fuera; hoy todo está en español a propósito.
