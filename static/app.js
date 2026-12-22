@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const state = {
   results: [], errors: [], sortKey: "verdict", sortDir: -1,
-  poller: null, resources: [], resKind: "", lastFocus: null, openTicker: null, compare: [], changes: null,
+  poller: null, resources: [], resKind: "", lastFocus: null, openTicker: null, compare: [], changes: null, scan: null,
 };
 let watchlist = [];
 try { watchlist = JSON.parse(localStorage.getItem("buffett_watchlist") || "[]"); } catch (e) { watchlist = []; }
@@ -14,6 +14,30 @@ const pct = x => x == null || isNaN(x) ? "—" : (x * 100).toFixed(1).replace(".
 const moneyB = x => x == null ? "—" : (Math.abs(x) >= 1e9 ? (x / 1e9).toFixed(1).replace(".", ",") + "\u00a0mil\u00a0M$" : Math.abs(x) >= 1e6 ? (x / 1e6).toFixed(0) + "\u00a0M$" : fmt(x, 0));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const scoreCls = s => s == null ? "lo" : s >= 70 ? "hi" : s >= 50 ? "mid" : "lo";
+
+/* Antigüedad en días de calendario; las fechas del servidor vienen en hora local. */
+const STALE_DAYS = 3, VERY_STALE_DAYS = 30;
+function daysOld(iso, now = new Date()) {
+  const d = new Date(iso || NaN);
+  if (isNaN(d)) return null;
+  const midnight = x => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate());
+  return Math.max(0, Math.round((midnight(now) - midnight(d)) / 864e5));
+}
+const agoText = n => n == null ? "fecha desconocida" : n === 0 ? "hoy" : n === 1 ? "ayer" : `hace ${n} días`;
+function dateText(iso, now) {
+  const d = new Date(iso || NaN);
+  return isNaN(d) ? "s/d" : `${d.toLocaleDateString("es-ES", { day: "numeric", month: "short", year: "numeric" })} (${agoText(daysOld(iso, now))})`;
+}
+/* Los precios se reutilizan hasta 12 h: manda el más antiguo, no la hora del escaneo. */
+const oldestPrice = (results, fallback) =>
+  results.map(r => r.priceFetchedAt).filter(Boolean).sort()[0] || fallback;
+function staleText(iso, now) {
+  const n = daysOld(iso, now);
+  if (n == null || n < STALE_DAYS) return "";
+  return n >= VERY_STALE_DAYS
+    ? `Estos precios son de hace ${n} días. Margen de seguridad, P/E y veredictos pueden haber cambiado mucho, y quizá haya cuentas nuevas: actualiza antes de sacar conclusiones.`
+    : `Estos precios son de hace ${n} días: el margen de seguridad, el P/E y algún veredicto pueden haber cambiado.`;
+}
 
 function sparkline(closes) {
   if (!closes || closes.length < 3) return "—";
@@ -92,14 +116,33 @@ async function pollScan() {
   loadResult(true);
 }
 
+/* También al volver a la pestaña: puede llevar días abierta. */
+function renderAge() {
+  const s = state.scan;
+  if (!s) return;
+  const text = staleText(s.priceDate);
+  $("#staleBox").style.display = text ? "flex" : "none";
+  $("#staleText").textContent = text;
+}
+function refreshScan() {
+  const s = state.scan;
+  $("#customTickers").value = s.custom ? s.tickers.join(" ") : "";
+  if (s.preset) $("#preset").value = s.preset;
+  $("#scanPanel").scrollIntoView();
+  startScan();
+}
+
 async function loadResult(fresh) {
   const data = await fetch("/api/scan/result").then(x => x.json()).catch(() => null);
   if (!data || !data.results || !data.results.length) return;
   state.results = data.results;
   state.errors = data.errors || data.results.filter(r => r.status !== "ok");
   $("#resultsSection").style.display = "block";
+  state.scan = { preset: data.preset, custom: data.custom, tickers: data.results.map(r => r.ticker),
+                 priceDate: oldestPrice(data.results, data.generatedAt) };
+  renderAge();
   if (fresh || !$("#scanStatus").textContent.startsWith("Error:")) {
-    $("#scanStatus").textContent = `Último escaneo: ${data.generatedAt || ""} · ${data.ok ?? data.results.length} empresas analizadas de ${data.total ?? "?"} (preset ${data.preset || ""}).`;
+    $("#scanStatus").textContent = `Último escaneo: ${dateText(data.generatedAt)} · ${data.ok ?? data.results.length} empresas analizadas de ${data.total ?? "?"} (${data.custom ? "tus tickers" : "preset " + (data.preset || "")}).`;
   }
   state.changes = data.changes || null;
   renderChanges(); fillSectors(); renderStats(); renderErrors(); updateSortHeaders(); applyFilters(); renderWatch();
@@ -394,6 +437,7 @@ function openDetail(ticker) {
     <div class="kv">
       <span>Sector</span><b>${esc(r.sector || "s/d")}</b>
       <span>Precio</span><b>${fmt(r.price)} ${esc(r.currency || "USD")}</b>
+      <span>Fecha del precio</span><b>${esc(dateText(r.priceFetchedAt || state.scan?.priceDate))}</b>
       <span>Máx/mín 52 sem.</span><b>${fmt(r.fiftyTwoWeekHigh)} / ${fmt(r.fiftyTwoWeekLow)}</b>
       <span>Capitalización aprox.</span><b>${r.marketCapApprox ? moneyB(r.marketCapApprox) : "—"}</b>
       <span>Datos</span><b>${esc(r.fundamentalsAsOf || "")}</b>
@@ -664,6 +708,8 @@ $("#customTickers").addEventListener("keydown", e => { if (e.key === "Enter") st
 $("#fScore").addEventListener("input", () => { $("#fScoreVal").textContent = $("#fScore").value; applyFilters(); });
 $("#fPE").addEventListener("input", applyFilters);
 $("#btnClearFilters").onclick = clearFilters;
+$("#btnRefresh").onclick = refreshScan;
+document.addEventListener("visibilitychange", () => { if (!document.hidden) renderAge(); });
 document.querySelectorAll("th[data-sort]").forEach(th => th.onclick = () => {
   const k = th.dataset.sort;
   if (state.sortKey === k) state.sortDir *= -1; else { state.sortKey = k; state.sortDir = -1; }

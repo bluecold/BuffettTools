@@ -67,7 +67,7 @@ Los de bancos, aseguradoras, utilities y REIT son aproximaciones y no pueden dar
 informe anual cuántas acciones representa cada ADR. Si no queda claro, no da valoración. A algunas les faltan datos en la SEC, y la ficha lo avisa.
 
 **Además:** qué crecimiento descuenta el precio (DCF inverso) y tabla de sensibilidad en cada ficha, comparador de 2-3 empresas,
-y cambios respecto al escaneo anterior, con tu watchlist primero.
+cambios respecto al escaneo anterior, con tu watchlist primero, y aviso cuando los precios tienen 3 días o más.
 
 ## Uso
 

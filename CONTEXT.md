@@ -29,7 +29,7 @@ Hasta ahora cada mejora se ha hecho en su rama y se ha fusionado en `main` al te
 
 - La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y 44 tests.
 - Versiones: `metrics.METRICS_VERSION = 10`, `scoring.METHOD_VERSION = 7`.
-- Último escaneo (`data/last_scan.json`, S&P 500, 503 empresas, 0 errores, 2026-12-22 11:56):
+- Último escaneo (`data/last_scan.json`, S&P 500, 503 empresas, 0 errores, 2026-12-22 12:08):
 
   | Excelente | Interesante | Observar | Poco atractivo | Descartar | Too hard |
   |---|---|---|---|---|---|
@@ -548,6 +548,10 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
     `RECIPES` en `app.js`. **Repite umbrales de veredicto y duración de la caché: si cambian, actualízala.** Se quitó
     `data/interesantes.csv` (obsoleto) y se borraron las ramas ya fusionadas.
 
+23. **Antigüedad de los datos (2026-12-22):** aviso sobre los resultados desde `STALE_DAYS` = 3 días (más firme desde 30), con botón que repite
+    el mismo escaneo. Cuenta desde el precio más antiguo (`priceFetchedAt`), no desde `generatedAt`: un escaneo reutiliza precios de hasta 12 h.
+    El resultado guarda `custom` para repetir también los tickers propios. Se comprueba en `tools/revisar_fichas.js`.
+
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
 **P0 — robustez/corrección**
@@ -570,7 +574,7 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
 - [ ] Tests de la API (mockeando red).
 - [ ] Considerar `Dockerfile` (python:3-alpine basta).
 - [ ] Caché en SQLite si se quiere escanear el S&P 500 a diario (hoy: JSON por ticker, ok).
-- [ ] Refresco programado (cron local) del `last_scan.json` y expiración visible de datos.
+- [ ] Refresco programado (cron local) del `last_scan.json`.
 - [ ] i18n EN/ES si se comparte fuera; hoy todo está en español a propósito.
 
 **Que las recompras caras puntúen: medido y descartado (2026-12-22).** De las 154 que recompran sobre el valor optimista, 145 ya

@@ -50,6 +50,7 @@
 
   <!-- RESULTADOS -->
   <section id="resultsSection" style="display:none">
+    <div class="warnbox stale" id="staleBox" role="status" style="display:none"><span id="staleText"></span> <button class="secondary" id="btnRefresh">↻ Actualizar ahora</button></div>
     <div class="stats" id="stats"></div>
 
     <section class="panel">
@@ -321,7 +322,7 @@
     <h3 id="g-problemas">Si algo no va</h3>
     <dl>
       <dt>Una empresa no aparece o da error</dt><dd>Comprueba el ticker de EE. UU. (Berkshire es BRK-B). Las que no presentan cuentas anuales en la SEC no se pueden analizar.</dd>
-      <dt>Los datos parecen antiguos</dt><dd>Los precios se guardan 12 horas y las cuentas, 7 días. Vuelve a escanear pasado ese tiempo.</dd>
+      <dt>Los datos parecen antiguos</dt><dd>La app no se actualiza sola: vuelve a escanear. Si los precios tienen 3 días o más, lo verás avisado encima de los resultados. Al escanear se reutilizan los precios de menos de 12 horas y las cuentas de menos de 7 días.</dd>
       <dt>Un veredicto cambió sin noticias</dt><dd>Puede ser el precio o una mejora del método; en «Cambios» se avisa cuando es lo segundo.</dd>
       <dt>He perdido mis estrellas</dt><dd>Se guardan solo en este navegador. Exporta la lista de vez en cuando.</dd>
     </dl>

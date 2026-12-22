@@ -31,6 +31,8 @@ h1{margin:.3rem 0 .4rem;font-size:2.1rem;line-height:1.1}
 .recipes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.6rem}
 .recipes button{text-align:left}
 .recipes span{display:block;font-weight:400;font-size:.8rem;color:var(--muted);margin-top:.15rem}
+.warnbox.stale{align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;max-width:none;margin-bottom:1rem}
+.warnbox.stale span{flex:1;min-width:220px}
 .warnbox{border:1px solid #4a3d16;background:#221c0d;color:#f0d48a;padding:.6rem .9rem;border-radius:10px;font-size:.85rem;max-width:880px}
 main{max-width:1400px;margin:0 auto;padding:0 1.2rem 3rem}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:1rem 1.1rem;margin:1rem 0}

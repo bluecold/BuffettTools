@@ -129,7 +129,7 @@ def _analyze_one(item: dict, tmap: dict) -> dict:
             **{k: v for k, v in scored.items()},
             indicators=indicators,
             foreign=info, fundamentalsAsOf=f"SEC {info['form'] if info else '10-K'} hasta {metrics['agg'].get('lastYear')}",
-            dataFetchedAt=sec.get("fetchedAt"),
+            dataFetchedAt=sec.get("fetchedAt"), priceFetchedAt=(price_info or {}).get("fetchedAt"),
         )
         result["memoPrompt"] = build_memo(result)
         return result
@@ -226,6 +226,6 @@ def scan(preset="curated", custom_tickers=None, workers=6, progress=None, cancel
     ok = [r for r in results if r.get("status") == "ok"]
     ok.sort(key=lambda r: (r.get("score") is None, -(r.get("score") or 0)))
     errors = [r for r in results if r.get("status") != "ok"]
-    return {"preset": preset, "total": len(universe), "scanned": len(results),
+    return {"preset": preset, "custom": bool(custom_tickers and custom_tickers.strip()), "total": len(universe), "scanned": len(results),
             "ok": len(ok), "cancelled": cancelled, "errors": errors, "results": ok + errors,
             "generatedAt": __import__("time").strftime("%Y-%m-%dT%H:%M:%S")}
