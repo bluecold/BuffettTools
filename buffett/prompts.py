@@ -57,7 +57,7 @@ def build_memo(r: dict) -> str:
                  f"según sus cartas públicas a los accionistas de Berkshire Hathaway "
                  f"(1965-2024 y el Owner's Manual), NO como si fueras Buffett. "
                  f"Education only, no es asesoramiento de inversión.\n")
-    lines.append("DATOS REALES (SEC EDGAR, 10-K anuales; precio de mercado):")
+    lines.append(f"DATOS REALES (SEC EDGAR, {(r.get('foreign') or {}).get('form') or '10-K'} anuales; precio de mercado):")
     lines.append(f"- Precio: {_num(r.get('price'))} {r.get('currency','USD')}")
     lines.append(f"- Sector: {r.get('sector') or 's/d'} / {r.get('subIndustry') or 's/d'}")
     lines.append(f"- Años de datos anuales: {agg.get('nYears')} ({agg.get('firstYear')}-{agg.get('lastYear')})")
@@ -106,6 +106,11 @@ def build_memo(r: dict) -> str:
     if val.get("impliedGrowth") is not None:
         lines.append(f"- DCF inverso: el precio descuenta un crecimiento de owner earnings del {_pct(val['impliedGrowth'])} anual "
                      f"durante 10 años (descuento 9 %)")
+    f = r.get("foreign")
+    if f:
+        lines.append(f"- Emisor extranjero: informe {f['form']}, cuentas en {f['standard']} y {f['currency']}"
+                     + (f" convertidas a 1 {f['currency']} = {_num(f['fx'], 4)} USD (cambio actual para todos los años)" if f["currency"] != "USD" else "")
+                     + (f"; cada título cotizado = {f['sharesPerListed']:g} acciones" if f["sharesPerListed"] else "; proporción del ADR desconocida"))
     lines += _indicator_lines(r.get("indicators") or {})
     dq = r.get("dataQuality") or {}
     if dq.get("critical") or dq.get("minor"):

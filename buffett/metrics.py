@@ -8,6 +8,8 @@ from __future__ import annotations
 import datetime as dt
 import statistics as st
 
+from .foreign import ANNUAL_FORMS, IFRS_CONCEPTS
+
 # campo -> etiquetas candidatas (orden de preferencia)
 CONCEPTS: dict[str, list[str]] = {
     "revenue": ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues",
@@ -79,7 +81,7 @@ SHARE_FIELDS = ("sharesDiluted", "sharesBasic")
 FLOW_FIELDS = ("revenue", "netIncome", "ocf")
 
 # Subir al cambiar CONCEPTS o la extracción: invalida sola la caché data/cache/sec_*.json.
-METRICS_VERSION = 8
+METRICS_VERSION = 9
 
 
 def _period_year(end_str: str) -> int | None:
@@ -115,7 +117,7 @@ def _annual_points(tag_data: dict, unit: str) -> dict[int, tuple[str, str, float
     best: dict[int, tuple[str, str, float]] = {}
     for e in units:
         form = e.get("form", "")
-        if form not in ("10-K", "10-K/A", "20-F", "40-F", "10-K405"):
+        if form not in ANNUAL_FORMS:
             # Algunos emisores extranjeros usan 20-F; el resto, ignoramos trimestres.
             continue
         if e.get("fp") not in (None, "FY"):
@@ -239,7 +241,7 @@ def extract_years(facts: dict) -> dict[int, dict[str, float]]:
     """De companyfacts a {year: {campo: valor}}. Acciones en unidades y ajustadas por splits."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
     by_year: dict[int, dict[str, float]] = {}
-    for field, tags in CONCEPTS.items():
+    for field, tags in (IFRS_CONCEPTS if facts.get("ifrs") else CONCEPTS).items():
         if field in SHARE_FIELDS:
             continue
         for tag in tags:
@@ -255,6 +257,11 @@ def extract_years(facts: dict) -> dict[int, dict[str, float]]:
     for d in by_year.values():
         if d.get("netInterestIncome") is not None and d.get("nonInterestIncome") is not None:
             d["revenue"] = max(d.get("revenue") or 0, d["netInterestIncome"] + d["nonInterestIncome"])
+    if facts.get("ifrs"):
+        # IFRS lleva a financiación el alquiler y, a veces, los intereses: en us-gaap ya restan del flujo operativo.
+        for d in by_year.values():
+            if d.get("ocf") is not None:
+                d["ocf"] -= abs(d.get("leasePrincipal") or 0) + abs(d.get("interestInFinancing") or 0)
     # Un ejercicio existe solo si tiene cuenta de resultados o flujo de caja. Sin esto, la
     # fecha de portada del 10-K o un balance suelto crean un «último año» vacío.
     by_year = {y: d for y, d in by_year.items() if any(k in d for k in FLOW_FIELDS)}

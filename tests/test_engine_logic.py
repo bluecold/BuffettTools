@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from buffett import data_sources as ds, engine, history, indicators, sectors
+from buffett import data_sources as ds, engine, foreign, history, indicators, sectors
 from buffett.metrics import (compute_metrics, detect_splits, extract_years, latest_shares,
                              merge_facts, normalize_shares, pending_split_factor)
 from buffett.scoring import score_company, scale
@@ -555,6 +555,63 @@ def test_indicators_owner_earnings_and_buybacks():
     assert run(60, 0.01)["offsetsDilution"] and not run(60)["offsetsDilution"]
     # Informativos: la puntuación no los conoce
     assert "indicators" not in score_company(m, 100.0, "Tecnología")
+
+
+def ifrs_facts(currency="EUR"):
+    def money(base, start=True, unit=currency):
+        rows = [{"end": f"{y}-12-31", "val": base * 1.05 ** (y - 2018), "form": "20-F", "fp": "FY", "filed": f"{y + 1}-03-01",
+                 **({"start": f"{y}-01-01"} if start else {})} for y in range(2018, 2026)]
+        return {"units": {unit: rows}}
+    tags = {"Revenue": money(100e9), "DepreciationAndAmortisationExpense": money(4e9), "ProfitLossFromOperatingActivities": money(20e9), "ProfitLossAttributableToOwnersOfParent": money(15e9),
+            "ProfitLossBeforeTax": money(19e9), "IncomeTaxExpenseContinuingOperations": money(4e9),
+            "CashFlowsFromUsedInOperatingActivities": money(22e9), "PaymentsOfLeaseLiabilitiesClassifiedAsFinancingActivities": money(2e9),
+            "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities": money(3e9), "Assets": money(120e9, False),
+            "EquityAttributableToOwnersOfParent": money(60e9, False), "LongtermBorrowings": money(10e9, False),
+            "AdjustedWeightedAverageShares": {"units": {"shares": [{**e, "val": 2e9} for e in money(1)["units"][currency]]}},
+            "DilutedEarningsLossPerShare": money(7.5, unit=f"{currency}/shares")}
+    # Traducción de cortesía a dólares del último año: no debe mezclarse con la serie
+    tags["Revenue"]["units"]["USD"] = [{**tags["Revenue"]["units"][currency][-1], "val": 999e9}]
+    return {"entityName": "X", "facts": {"ifrs-full": tags}}
+
+
+def test_ifrs_and_currency():
+    facts = ifrs_facts()
+    info = foreign.describe(facts)
+    assert (info["standard"], info["currency"], info["form"], info["lastEnd"]) == ("IFRS", "EUR", "20-F", "2025-12-31")
+    base = extract_years(foreign.usd_view(facts, info, 1.0))
+    usd = extract_years(foreign.usd_view(facts, info, 1.1))
+    assert len(usd) == 8 and abs(usd[2025]["revenue"] / base[2025]["revenue"] - 1.1) < 1e-9 and base[2025]["revenue"] < 200e9
+    assert abs(base[2018]["ocf"] - 20e9) < 1                                # menos los alquileres
+    assert usd[2025]["sharesDiluted"] == 2e9
+    m0, m1 = compute_metrics(base)["agg"], compute_metrics(usd)["agg"]
+    for k in ("roicMedian5", "revenueCagr5", "debtToEbitdaMedian5"):        # los ratios no dependen del cambio
+        assert abs(m0[k] - m1[k]) < 1e-9
+    us = {"facts": {"us-gaap": {"Assets": {"units": {"USD": [{"end": "2025-12-31", "val": 1, "form": "10-K", "filed": "2026-02-01"}]}}}}}
+    assert foreign.describe(us) is None                                      # las de EE. UU. no pasan por aquí
+
+
+def test_adr_ratio_from_cover():
+    act = "registered pursuant to Section 12(b) of the Act: {} Securities registered pursuant to Section 12(g) of the Act: None {}"
+    r = lambda cover, body="": foreign.adr_ratio(act.format(cover, body))
+    assert r("American Depositary Shares, each representing five ordinary shares HSBC NYSE") == 5
+    assert r("American Depositary Shares, each representing one-half of one ordinary share, par value €2") == 0.5
+    assert r("American Depositary Shares each representing 1 share NVS") == 1
+    assert r("Class A ordinary shares NU New York Stock Exchange") == 1
+    assert r("Common Shares, par value NT$10.00 each* TSM NYSE", "Each ADS represents five common shares. ADS " * 3) == 5
+    assert r("American Depositary Shares BP NYSE", "Each ADS represents six shares. One holder of ADSs represents 1 vote") == 6
+    assert r("American Depositary Shares X NYSE") is None                    # no se inventa
+    assert r("Common Shares TSM NYSE", "ADS " * 50) is None
+
+
+def test_adr_changes_value_per_listed_share():
+    m = compute_metrics(great_company_years())
+    one, five = (score_company(m, 500.0, "Tecnología", f)["valuation"] for f in (1.0, 1 / 5))
+    assert abs(five["range"]["base"] / one["range"]["base"] - 5) < 1e-6 and abs(one["pe"] / five["pe"] - 5) < 1e-6
+    unknown = {"standard": "IFRS", "currency": "EUR", "sharesPerListed": None, "lastEnd": "2015-12-31"}
+    notes = engine._foreign_notes(unknown)
+    assert len(notes["critical"]) == 2 and len(notes["minor"]) == 2
+    r = score_company({**m, "notes": notes}, None, "Tecnología")
+    assert r["bucket"] != "excelente" and r["dataQuality"]["level"] == "baja" and r["valuation"]["pe"] is None
 
 
 if __name__ == "__main__":

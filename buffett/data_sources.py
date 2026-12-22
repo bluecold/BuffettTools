@@ -7,8 +7,10 @@
 from __future__ import annotations
 
 import gzip
+import html
 import json
 import os
+import re
 import threading
 import time
 import urllib.error
@@ -16,6 +18,7 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
+from . import foreign
 from .metrics import METRICS_VERSION, compute_metrics, extract_years, latest_shares, merge_facts
 
 BASE = Path(__file__).resolve().parent.parent
@@ -127,6 +130,26 @@ def _company_facts(cik: int) -> dict:
     return json.loads(_http_get(url, {"User-Agent": SEC_UA}, timeout=60, throttle=_sec_throttle).decode("utf-8"))
 
 
+def _listed_ratio(cik: int) -> float | None:
+    """Acciones ordinarias por título cotizado (ADR), leídas del último 20-F. None = no consta."""
+    path = CACHE / f"adr_{cik}.json"
+    if _cache_fresh(path, 90 * 86400):
+        return _read_json(path)["ratio"]
+    headers = {"User-Agent": SEC_UA}
+    try:
+        recent = json.loads(_http_get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json", headers,
+                                      throttle=_sec_throttle).decode("utf-8"))["filings"]["recent"]
+        i = recent["form"].index("20-F")
+        url = f"https://www.sec.gov/Archives/edgar/data/{cik}/{recent['accessionNumber'][i].replace('-', '')}/{recent['primaryDocument'][i]}"
+        raw = _http_get(url, {**headers, "Range": "bytes=0-2500000"}, timeout=60, throttle=_sec_throttle).decode("utf-8", "ignore")
+    except Exception:
+        return None  # sin guardar: se reintenta en el próximo escaneo
+    raw = re.sub(r"<ix:header>.*?</ix:header>", "", raw, flags=re.S)
+    ratio = foreign.adr_ratio(" ".join(html.unescape(re.sub(r"<[^>]+>", " ", raw)).replace("\u200b", "").split()))
+    _write_json(path, {"ratio": ratio, "source": url})
+    return ratio
+
+
 def sec_fundamentals(ticker: str, cik: int, ttl_days=7) -> dict:
     """Devuelve métricas compactas cacheadas (no el JSON XBRL entero)."""
     path = CACHE / f"sec_{ticker.replace('.', '-')}.json"
@@ -137,8 +160,20 @@ def sec_fundamentals(ticker: str, cik: int, ttl_days=7) -> dict:
     facts = _company_facts(cik)
     if cik in PREDECESSOR_CIK:
         facts = merge_facts(_company_facts(PREDECESSOR_CIK[cik]), facts)
+    info = foreign.describe(facts)
+    if info:
+        fx = 1.0
+        if info["currency"] != "USD":
+            fx = (yahoo_price(info["currency"] + "USD=X") or {}).get("price")
+            if not fx:
+                raise RuntimeError(f"Cuentas en {info['currency']} y sin tipo de cambio disponible")
+        info["fx"] = fx
+        # Los 10-K y 40-F corresponden a acciones que cotizan directamente en EE. UU.
+        info["sharesPerListed"] = _listed_ratio(cik) if info["form"].startswith("20-F") else 1.0
+        facts = foreign.usd_view(facts, info, fx)
     years = extract_years(facts)
     result = {
+        "foreign": info,
         "version": METRICS_VERSION, "cik": cik, "entityName": facts.get("entityName"),
         "fetchedAt": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "metrics": compute_metrics(years, latest_shares(facts, years)),

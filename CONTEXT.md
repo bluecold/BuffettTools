@@ -17,9 +17,9 @@
 ## 0. Retomar el trabajo en 5 minutos
 
 1. `git status` y `git log --oneline | head`: todo está en `main`; remoto `origin` = https://github.com/bluecold/BuffettTools (**público**: nada privado en los commits).
-2. `python tests\test_engine_logic.py` → debe acabar en «OK todos los tests (39/39)».
+2. `python tests\test_engine_logic.py` → debe acabar en «OK todos los tests (42/42)».
 3. Lee §1 (estado), §9 (trampas de los datos), §12 (pendientes) y §13 (cómo hacer un cambio). El resto es consulta.
-4. **Lo siguiente:** emisores en IFRS (primer punto de §12).
+4. **Lo siguiente:** elegir en §12 (IFRS ya está hecho, §11.19).
 
 **Cómo trabaja el usuario:** habla español, suele pedir «continúa con tu sugerencia» y espera que se avance sin
 muchas preguntas, con comprobaciones reales y un resumen final claro, incluido lo que no se ha podido verificar.
@@ -27,9 +27,9 @@ Hasta ahora cada mejora se ha hecho en su rama y se ha fusionado en `main` al te
 
 ## 1. Estado actual (verificado el 2026-12-22)
 
-- La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y 39 tests.
-- Versiones: `metrics.METRICS_VERSION = 8`, `scoring.METHOD_VERSION = 7`.
-- Último escaneo (`data/last_scan.json`, S&P 500, 503 empresas, 0 errores, 2026-12-22 11:24):
+- La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y 42 tests.
+- Versiones: `metrics.METRICS_VERSION = 9`, `scoring.METHOD_VERSION = 7`.
+- Último escaneo (`data/last_scan.json`, S&P 500, 503 empresas, 0 errores, 2026-12-22 11:40):
 
   | Excelente | Interesante | Observar | Poco atractivo | Descartar | Too hard |
   |---|---|---|---|---|---|
@@ -75,6 +75,7 @@ buffett/
   valuation.py            DCF de owner earnings -> rango de valor intrínseco (§6)
   scoring.py              Score Buffett por bloques, veredicto, riesgos, «too hard» (§6)
   sectors.py              Clasificación y métodos: banco, aseguradora, REIT, utility, cíclica, constructora (§6)
+  foreign.py              Emisores extranjeros: IFRS, conversión a USD y proporción del ADR (§6)
   indicators.py           Indicadores informativos que NO puntúan: foso, dólar retenido, owner earnings, recompras (§6)
   history.py              Resúmenes de escaneos, cambios y evolución por empresa (§7)
   prompts.py              Memo por empresa (master prompt + datos) y catálogo de recursos
@@ -209,6 +210,18 @@ de seguridad negativo; eso debe leerse como «esperar mejor precio», no como bu
 
 **DCF inverso** (`implied_growth`): crecimiento a 10 años que justifica el precio con descuento del 9 %.
 **Sensibilidad** (`sensitivity`): valor por acción para 5 crecimientos × 4 descuentos. Solo método general; no puntúan.
+
+### Emisores extranjeros (`foreign.py`)
+
+`describe()` devuelve None para un emisor normal (us-gaap, USD, 10-K), que no pasa por aquí. Para el resto:
+- **Norma:** la que tenga el cierre más reciente (Toyota y Sony pasaron de us-gaap a IFRS); no se mezclan. En IFRS se resta del flujo
+  operativo el pago de alquileres y los intereses clasificados en financiación. El EBITDA IFRS sigue sin restar alquileres.
+- **Moneda:** la más usada, no la «traducción de cortesía» a USD. Todos los años al cambio ACTUAL de Yahoo: los ratios no varían.
+- **ADR:** proporción leída de la portada del último 20-F (`data/cache/adr_<CIK>.json`) y aplicada como un split inverso. Si no es
+  inequívoca, sin valoración. Trampa: la portada de TSMC no menciona sus ADS (son 5) y se resuelve con «each ADS represents».
+- **Avisos** (`metrics["notes"]`): datos de hace más de 550 días o proporción desconocida son huecos críticos (sin «excelente»).
+- **Huecos conocidos:** sin capex (etiquetas propias) en INFY, DEO, TM, BABA, PDD, VALE, TTE, CNQ; sin acciones en BP y TTE;
+  CNI solo presenta sus cuentas en 6-K; la API aún no da 2025 de NU, TSM, PBR ni ITUB.
 
 ### Indicadores complementarios (`indicators.py`) — NO puntúan
 
@@ -519,13 +532,14 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
     ideas de las cartas que faltaban. Con los mismos precios, 0 de 503 notas cambian. Foso: 132 se ensancha, 69 se estrecha,
     146 estable, 31 mixta. Recompras: 154 por encima del valor optimista, 79 entre central y optimista, 72 por debajo del central.
 
+19. **Emisores extranjeros (2026-12-22):** IFRS, monedas y ADR (`foreign.py`). Probado con 43 empresas; antes los us-gaap en otra
+    moneda (BABA, TM) usaban la traducción de cortesía a USD y los ADR se valoraban como si fueran una acción.
+
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
 **P0 — robustez/corrección**
-- [ ] Emisores en IFRS (NU): el extractor solo lee `us-gaap`.
 
 **P1 — valor analítico**
-- [ ] Decidir si algún indicador de `indicators.py` debe puntuar (hoy la nota premia reducir acciones aunque se recompre caro).
 - [ ] Unir `dividendsOther` a `dividendsPaid` midiendo qué notas de utilities y REIT cambian.
 - [ ] Alertas contables: cobros, inventario y fondo de comercio frente a ingresos (hay que extraer los datos).
 - [ ] Límites conocidos de los métodos nuevos, por si se quiere afinar: los umbrales se fijaron con criterio y mirando
@@ -548,6 +562,10 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
 - [ ] Caché en SQLite si se quiere escanear el S&P 500 a diario (hoy: JSON por ticker, ok).
 - [ ] Refresco programado (cron local) del `last_scan.json` y expiración visible de datos.
 - [ ] i18n EN/ES si se comparte fuera; hoy todo está en español a propósito.
+
+**Que las recompras caras puntúen: medido y descartado (2026-12-22).** De las 154 que recompran sobre el valor optimista, 145 ya
+tienen < 40 en valoración; no premiarlas mueve −0,6 puntos de mediana y cambia 1 categoría, y juzgaría 5 años de recompras con
+el precio de uno. Haría falta el precio pagado de verdad.
 
 **Ideas descartadas deliberadamente** (no reintroducir sin discutir): modelo LLM
 dentro del screener (claves, coste, no reproducible), scraping de Yahoo fundamentals

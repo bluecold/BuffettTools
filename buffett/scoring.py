@@ -118,6 +118,9 @@ def data_quality(metrics: dict, shares, per_share_unreliable: bool, kind: str,
         minor.append("deuda parcial: solo hay cifra de una clase de deuda")
     if latest.get("sbc") is None:
         minor.append("sin retribución en acciones (se asume 0)")
+    notes = metrics.get("notes") or {}  # avisos de emisores extranjeros (engine.py)
+    critical += notes.get("critical", [])
+    minor += notes.get("minor", [])
     return {"level": "baja" if critical else "media" if minor else "alta",
             "critical": critical, "minor": minor}
 
@@ -415,7 +418,7 @@ def score_company(metrics: dict, price, sector: str | None = None, split_factor:
         too_hard.append("Financiera: se puntúa con ROE y valor contable; la calidad de los créditos o de las reservas no se ve aquí.")
     if agg.get("roicMedian5") is not None and agg["roicMedian5"] < 0 and kind in GENERAL:
         too_hard.append(f"Rentabilidad sobre el capital negativa en mediana de {span}.")
-    if not price:
+    if not price and not (metrics.get("notes") or {}).get("critical"):
         too_hard.append("Sin precio de mercado disponible: no se puede calcular el margen de seguridad.")
 
     if too_hard and agg.get("nYears", 0) < 4:

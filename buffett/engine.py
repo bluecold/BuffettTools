@@ -1,6 +1,7 @@
 """Orquestación del escaneo: universo -> SEC + precio -> score Buffett."""
 from __future__ import annotations
 
+import datetime
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -99,13 +100,21 @@ def _analyze_one(item: dict, tmap: dict) -> dict:
         # Splits posteriores al último informe: Yahoo ya da el precio ajustado, la SEC aún no.
         split_factor = pending_split_factor((price_info or {}).get("splits"),
                                             (metrics["agg"].get("sharesLatest") or {}).get("filed"))
+        info = sec.get("foreign")
+        usable = price
+        if info:
+            metrics["notes"] = _foreign_notes(info)
+            if info["sharesPerListed"]:
+                split_factor /= info["sharesPerListed"]  # recuento en títulos cotizados
+            else:
+                usable = None  # sin la proporción del ADR, precio y beneficio por acción no son comparables
         sic = None
         if not result["sector"]:
             sic, result["sector"] = ds.sec_sic(entry["cik"])
         kind = classify(ticker, result["sector"], result["subIndustry"], sic)
-        scored = score_company(metrics, price, sector=result["sector"], split_factor=split_factor, kind=kind)
+        scored = score_company(metrics, usable, sector=result["sector"], split_factor=split_factor, kind=kind)
         closes = (price_info or {}).get("closes1yWeekly") or []
-        indicators = compute_indicators(metrics, scored, price, closes)  # informativos: no puntúan
+        indicators = compute_indicators(metrics, scored, usable, closes)  # informativos: no puntúan
         change_52w = (closes[-1] / closes[0] - 1.0) if (len(closes) >= 2 and closes[0]) else None
         result.update(
             status="ok", price=price, currency=(price_info or {}).get("currency", "USD"),
@@ -119,7 +128,7 @@ def _analyze_one(item: dict, tmap: dict) -> dict:
             years=metrics["years"][-10:],
             **{k: v for k, v in scored.items()},
             indicators=indicators,
-            fundamentalsAsOf=f"SEC 10-K hasta {metrics['agg'].get('lastYear')}",
+            foreign=info, fundamentalsAsOf=f"SEC {info['form'] if info else '10-K'} hasta {metrics['agg'].get('lastYear')}",
             dataFetchedAt=sec.get("fetchedAt"),
         )
         result["memoPrompt"] = build_memo(result)
@@ -127,6 +136,20 @@ def _analyze_one(item: dict, tmap: dict) -> dict:
     except Exception as e:
         result.update(status="error", error=str(e)[:300])
         return result
+
+
+def _foreign_notes(info: dict) -> dict:
+    critical, minor = [], []
+    if not info["sharesPerListed"]:
+        critical.append("no consta cuántas acciones representa cada ADR: sin valoración por acción")
+    age = (datetime.date.today() - datetime.date.fromisoformat(info["lastEnd"][:10])).days
+    if age > 550:
+        critical.append(f"la SEC no ofrece datos posteriores al cierre de {info['lastEnd'][:10]}")
+    if info["standard"] == "IFRS":
+        minor.append("cuentas en IFRS, no del todo comparables con US GAAP")
+    if info["currency"] != "USD":
+        minor.append(f"importes en {info['currency']} convertidos al cambio actual")
+    return {"critical": critical, "minor": minor}
 
 
 def _clean_agg(agg: dict) -> dict:

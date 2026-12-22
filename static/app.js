@@ -250,6 +250,11 @@ function qualityText(q) {
   const gaps = [...(q.critical || []), ...(q.minor || [])];
   return q.level + (gaps.length ? " — " + gaps.join("; ") : "");
 }
+function foreignText(f) {
+  const n = f.sharesPerListed;
+  return [f.standard, f.currency === "USD" ? "" : `1 ${f.currency} = ${fmt(f.fx, 4)} $`,
+    n == null ? "proporción del ADR desconocida" : n === 1 ? "1 título = 1 acción" : `1 ADR = ${fmt(n, n % 1 ? 2 : 0)} acciones`].filter(Boolean).join(" · ");
+}
 function subBar(label, v) {
   return `<div class="sub"><span>${label}</span><div class="bar"><div style="width:${v ?? 0}%"></div></div><b>${v != null ? fmt(v, 1) : "s/d"}</b></div>`;
 }
@@ -380,6 +385,7 @@ function openDetail(ticker) {
       <span>Máx/mín 52 sem.</span><b>${fmt(r.fiftyTwoWeekHigh)} / ${fmt(r.fiftyTwoWeekLow)}</b>
       <span>Capitalización aprox.</span><b>${r.marketCapApprox ? moneyB(r.marketCapApprox) : "—"}</b>
       <span>Datos</span><b>${esc(r.fundamentalsAsOf || "")}</b>
+      ${r.foreign ? `<span>Emisor extranjero</span><b>${esc(foreignText(r.foreign))}</b>` : ""}
       <span>Calidad de datos</span><b>${esc(qualityText(r.dataQuality))}</b>
       <span>Foso</span><b>${esc(r.moatProxy || "—")}</b>
     </div>
@@ -392,7 +398,7 @@ function openDetail(ticker) {
     ${indicatorsBlock(r)}
     <h3>Checklist Buffett (8 pasos)</h3>
     ${checklist(r)}
-    <h3>Serie anual (10-K, USD)</h3>
+    <h3>Serie anual (${r.foreign ? esc(r.foreign.form) + ", convertida a USD" : "10-K, USD"})</h3>
     <div class="tablewrap"><table><thead><tr><th style="text-align:left">Año</th><th>Ingresos</th><th>Beneficio</th><th>FCF</th><th>Owner earn.</th><th>ROIC</th><th>Margen neto</th></tr></thead>
     <tbody>${rows10}</tbody></table></div>
     <h3>Evolución en tus escaneos</h3>
@@ -400,7 +406,7 @@ function openDetail(ticker) {
     <h3>Memo listo para tu IA (master prompt de hft.md + datos reales)</h3>
     <textarea id="memoText" rows="16" readonly>${esc(r.memoPrompt || "")}</textarea>
     <p><button id="btnMemo" class="secondary">⧉ Copiar memo</button>
-    <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(secId)}&type=10-K" target="_blank" rel="noopener">Leer sus 10-K en la SEC ↗</a></p>
+    <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(secId)}&type=${esc(r.foreign?.form || "10-K")}" target="_blank" rel="noopener">Leer sus ${esc(r.foreign?.form || "10-K")} en la SEC ↗</a></p>
     <p class="small">Label Buffett: «${esc(r.verdict || "")}». Esto no es una recomendación de compra/venta.</p>`);
   loadHistory(ticker);
   const cmpBtn = $("#btnCmpDetail");
