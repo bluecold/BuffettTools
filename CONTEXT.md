@@ -17,7 +17,7 @@
 ## 0. Retomar el trabajo en 5 minutos
 
 1. `git status` y `git log --oneline | head`: todo está en `main`; remoto `origin` = https://github.com/bluecold/BuffettTools (**público**: nada privado en los commits).
-2. `python tests\test_engine_logic.py` → debe acabar en «OK todos los tests (44/44)».
+2. `python tests\test_engine_logic.py` → debe acabar en «OK todos los tests (45/45)».
 3. Lee §1 (estado), §9 (trampas de los datos), §12 (pendientes) y §13 (cómo hacer un cambio). El resto es consulta.
 4. **Lo siguiente:** elegir en §12 (IFRS y alertas contables ya están hechos, §11.19-21).
 
@@ -27,7 +27,7 @@ Hasta ahora cada mejora se ha hecho en su rama y se ha fusionado en `main` al te
 
 ## 1. Estado actual (verificado el 2026-12-22)
 
-- La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y 44 tests.
+- La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y 45 tests.
 - Versiones: `metrics.METRICS_VERSION = 10`, `scoring.METHOD_VERSION = 7`.
 - Último escaneo (`data/last_scan.json`, S&P 500, 503 empresas, 0 errores, 2026-12-22 12:08):
 
@@ -40,7 +40,8 @@ Hasta ahora cada mejora se ha hecho en su rama y se ha fusionado en `main` al te
 - Fichas, comparador, memo y ancho de móvil (390 px) **revisados en Chrome** el 2026-12-22 (§11.17).
 - `data/history/scan_2026-12-14_antes-de-correcciones.json` es el escaneo original y no es comparable:
   BKNG, EOG, APA y otras encabezaban la lista por errores de datos (§11.10).
-- Git local desde el 2026-12-22. No se versionan `data/cache/`, `data/raw/`, `data/last_scan.json` ni `data/history/`.
+- Git local desde el 2026-12-22. No se versionan `data/cache/`, `data/raw/`, `data/last_scan.json`, `data/history/`
+  ni `data/watchlist.json` (lista personal).
 - Python 3.10+, **sin dependencias externas**. Node solo hace falta para `tools/revisar_fichas.js`.
 - No queda ningún servidor en marcha. Tras cambiar código Python hay que reiniciarlo.
 
@@ -552,6 +553,11 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
     el mismo escaneo. Cuenta desde el precio más antiguo (`priceFetchedAt`), no desde `generatedAt`: un escaneo reutiliza precios de hasta 12 h.
     El resultado guarda `custom` para repetir también los tickers propios. Se comprueba en `tools/revisar_fichas.js`.
 
+24. **Estrellas en archivo (2026-12-22):** `buffett/watchlist.py` + `/api/watchlist` guardan `data/watchlist.json` (sin versionar); antes estaban en
+    `localStorage`, que se separa por puerto (el usuario usa el 8010 porque otra app ocupa el 8000). Se envían cambios `{add, remove}`, no la
+    lista entera. El navegador guarda copia: si el guardado falla se avisa y lo añadido se suma en la siguiente carga; lo quitado, no.
+    Un archivo dañado da error y no se sobrescribe. El POST exige `application/json` para que otra web no pueda cambiar la lista.
+
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
 **P0 — robustez/corrección**
@@ -571,7 +577,7 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
   contra el último 13F antes de presentarlo (hoy es solo un universo de estudio).
 
 **P2 — producto/operación**
-- [ ] Tests de la API (mockeando red).
+- [ ] Tests del resto de la API (mockeando red); `/api/watchlist` ya tiene.
 - [ ] Considerar `Dockerfile` (python:3-alpine basta).
 - [ ] Caché en SQLite si se quiere escanear el S&P 500 a diario (hoy: JSON por ticker, ok).
 - [ ] Refresco programado (cron local) del `last_scan.json`.

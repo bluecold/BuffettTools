@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from buffett import data_sources as ds, engine, foreign, history, indicators, sectors
+from buffett import data_sources as ds, engine, foreign, history, indicators, sectors, watchlist
 from buffett.metrics import (compute_metrics, detect_splits, extract_years, latest_shares,
                              merge_facts, normalize_shares, pending_split_factor)
 from buffett.scoring import score_company, scale
@@ -642,6 +642,42 @@ def test_single_tag_series_do_not_mix():
                                    "ReceivablesNetCurrent": tag(range(2019, 2026), 30)}}}
     years = extract_years(facts)
     assert {d.get("receivables") for d in years.values()} == {None, 30.0}
+
+
+def test_watchlist_file_and_api():
+    import threading
+    import urllib.error
+    import urllib.request
+    import app
+    old = watchlist.PATH
+    with tempfile.TemporaryDirectory() as tmp:
+        watchlist.PATH = Path(tmp) / "watchlist.json"
+        server = app.Server(("127.0.0.1", 0), app.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+        def call(body=None, ctype="application/json"):
+            req = urllib.request.Request(f"http://127.0.0.1:{server.server_address[1]}/api/watchlist",
+                                         data=None if body is None else json.dumps(body).encode(), headers={"Content-Type": ctype})
+            try:
+                with urllib.request.urlopen(req, timeout=5) as r:
+                    return r.status, json.loads(r.read()).get("tickers")
+            except urllib.error.HTTPError as e:
+                with e:
+                    return e.code, None
+        try:
+            assert call() == (200, []) and not watchlist.PATH.exists()
+            assert call({"add": ["ko", "BRK-B", "KO", "<b>", 7, ""]}) == (200, ["KO", "BRK-B"])
+            assert call({"add": ["V"]}) == (200, ["KO", "BRK-B", "V"])  # no pisa lo que añadió otra pestaña
+            assert call({"remove": ["KO"]}) == (200, ["BRK-B", "V"]) and call() == (200, ["BRK-B", "V"])
+            assert call({"add": "AAPL"}) == (200, ["BRK-B", "V"])
+            assert call({"add": ["AAPL"]}, "text/plain")[0] == 415
+            watchlist.PATH.write_text("{roto", encoding="utf-8")
+            assert call()[0] == 500 and call({"add": ["AAPL"]})[0] == 500
+            assert watchlist.PATH.read_text(encoding="utf-8") == "{roto"  # un archivo dañado no se machaca
+        finally:
+            server.shutdown()
+            server.server_close()
+            watchlist.PATH = old
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@ Para cada empresa calcula la **checklist de 8 pasos de buffett-lens** con proxie
 Si faltan datos esenciales (capex, resultado operativo, acciones…) la empresa se marca con ⚠ y no puede ser «Excelente».
 Veredictos: *Excelente para seguir de cerca · Interesante para seguir · Observar · Poco atractivo · Descartar · Demasiado difícil*.
 El producto principal es el **listado de activos interesantes a seguir** (filtrable y exportable),
-con tu **watchlist** en el navegador (★) y un **memo por empresa** listo para pegar en ChatGPT/Claude/Gemini
+con tu **watchlist** (★, en `data/watchlist.json`, que no se sube a Git) y un **memo por empresa** listo para pegar en ChatGPT/Claude/Gemini
 (master prompt de hft.md + los datos reales de esa empresa).
 
 **Métodos por sector.** Los ratios industriales no describen a todos los negocios:
@@ -113,6 +113,7 @@ buffett/
   sectors.py            Métodos de bancos, aseguradoras, cíclicas, utilities y REIT
   indicators.py         Indicadores complementarios y alertas contables (no puntúan)
   foreign.py            Emisores extranjeros: IFRS, moneda y proporción del ADR
+  watchlist.py          Activos a seguir (★) en data/watchlist.json
   history.py            Historial de escaneos y cambios
   prompts.py            Memo por empresa (master prompt + datos) y catálogo de recursos
   resources.json        Los 127 recursos de hft.md (prompts CC0 incluidos, con su texto)

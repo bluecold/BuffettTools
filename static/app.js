@@ -6,7 +6,41 @@ const state = {
 };
 let watchlist = [];
 try { watchlist = JSON.parse(localStorage.getItem("buffett_watchlist") || "[]"); } catch (e) { watchlist = []; }
-const saveWatch = () => localStorage.setItem("buffett_watchlist", JSON.stringify(watchlist));
+/* La lista vive en data/watchlist.json; el navegador guarda una copia por si el servidor no responde.
+   SYNCED ausente = hay estrellas solo en el navegador (versión anterior o fallo al guardar): se suman al cargar. */
+const SYNCED = "buffett_watchlist_synced";
+let watchQueue = Promise.resolve(), watchPending = 0;
+function store(key, value) {
+  try { if (value == null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch (e) { /* navegador sin almacenamiento */ }
+}
+function isSynced() { try { return localStorage.getItem(SYNCED) === "1"; } catch (e) { return true; } }
+function watchRequest(change) {
+  const opts = change && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(change) };
+  return fetch("/api/watchlist", opts || undefined).then(async x => {
+    const d = await x.json();
+    if (!x.ok) throw new Error(x.status === 404 ? "reinicia la app (iniciar.bat) para activar el guardado en archivo" : d.error);
+    return d.tickers;
+  });
+}
+function refreshWatchViews() { applyFilters(); renderWatch(); renderChanges(); }
+/* De uno en uno y en orden; la respuesta solo se aplica si no hay más cambios esperando. */
+function syncWatch(change) {
+  store("buffett_watchlist", JSON.stringify(watchlist));
+  watchPending++;
+  watchQueue = watchQueue.then(() => watchRequest(change)).then(tickers => {
+    $("#watchError").textContent = "";
+    if (watchPending > 1) return;
+    watchlist = tickers;
+    store("buffett_watchlist", JSON.stringify(watchlist));
+    store(SYNCED, "1");
+    refreshWatchViews();
+  }).catch(e => {
+    store(SYNCED, null);
+    $("#watchError").textContent = `No se pudo guardar en el archivo: ${e.message}. Las estrellas quedan por ahora solo en este navegador.`;
+  }).finally(() => { watchPending--; });
+  return watchQueue;
+}
+const loadWatch = () => syncWatch(!isSynced() && watchlist.length ? { add: watchlist } : null);
 
 const fmt = (x, d = 2) => x == null || isNaN(x) ? "—" : Number(x).toLocaleString("es-ES", { maximumFractionDigits: d, minimumFractionDigits: d });
 const fmtScore = s => s == null || isNaN(s) ? "—" : fmt(s, 1);
@@ -628,8 +662,10 @@ async function loadHistory(ticker) {
 
 /* ---------- watchlist ---------- */
 function toggleWatch(t) {
-  watchlist = watchlist.includes(t) ? watchlist.filter(x => x !== t) : [...watchlist, t];
-  saveWatch(); applyFilters(); renderWatch(); renderChanges();
+  const on = watchlist.includes(t);
+  watchlist = on ? watchlist.filter(x => x !== t) : [...watchlist, t];
+  refreshWatchViews();
+  syncWatch(on ? { remove: [t] } : { add: [t] });
 }
 function renderWatch() {
   const box = $("#watchBody");
@@ -761,12 +797,18 @@ $("#btnWatchMD").onclick = () => {
   }), "", "_Generado por Buffett Lens · herramienta educativa, no asesoramiento. Datos SEC EDGAR + Yahoo._"];
   download("activos-a-seguir.md", lines.join("\n"), "text/markdown;charset=utf-8");
 };
-$("#btnWatchClear").onclick = () => { watchlist = []; saveWatch(); applyFilters(); renderWatch(); renderChanges(); };
+$("#btnWatchClear").onclick = () => {
+  const remove = watchlist;
+  watchlist = [];
+  refreshWatchViews();
+  syncWatch({ remove });
+};
 $("#resSearch").addEventListener("input", renderResources);
 
 /* ---------- init ---------- */
 async function init() {
   renderWatch();
+  loadWatch();
   fetchResources();
   await loadResult(false);
   const s = await fetch("/api/scan/status").then(x => x.json()).catch(() => null);

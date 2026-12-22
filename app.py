@@ -9,6 +9,8 @@ Endpoints:
  GET  /api/scan/result        -> último resultado (o de data/last_scan.json)
  GET  /api/analyze/<TICKER>   -> análisis individual
  GET  /api/history/<TICKER>   -> evolución en los escaneos guardados
+ GET  /api/watchlist          -> activos a seguir (★)
+ POST /api/watchlist {add, remove} -> aplica el cambio y devuelve la lista
 """
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from buffett import data_sources as ds, engine, history
+from buffett import data_sources as ds, engine, history, watchlist
 from buffett.prompts import load_resources
 
 ROOT = Path(__file__).parent
@@ -89,6 +91,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _watchlist(self, action):
+        try:
+            self._json({"tickers": action()})
+        except (OSError, ValueError) as e:
+            self._json({"error": str(e)}, 500)
+
     def do_GET(self):
         p = self.path.split("?")[0]
         if p in ("/", "/index.html"):
@@ -113,6 +121,8 @@ class Handler(BaseHTTPRequestHandler):
                 with _lock:
                     res = _state.get("result")
             self._json(res or {"results": [], "note": "Aún no hay escaneo. Pulsa «Escanear»."})
+        elif p == "/api/watchlist":
+            self._watchlist(watchlist.load)
         elif p.startswith("/api/history/"):
             ticker = urllib.parse.unquote(p[len("/api/history/"):]).strip("/ ").upper()
             self._json({"ticker": ticker, "series": history.series(ticker)})
@@ -139,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
                     _cancel_ev.set()
                     return self._json({"cancelled": True})
             return self._json({"cancelled": False, "reason": "no hay escaneo en curso"})
-        if path != "/api/scan/start":
+        if path not in ("/api/scan/start", "/api/watchlist"):
             return self._json({"error": "ruta no encontrada"}, 404)
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -153,6 +163,11 @@ class Handler(BaseHTTPRequestHandler):
                 body = {}
         except Exception:
             body = {}
+        if path == "/api/watchlist":
+            # Exigir JSON impide que otra web abierta en el navegador modifique la lista (el navegador pide permiso antes).
+            if self.headers.get_content_type() != "application/json":
+                return self._json({"error": "se espera application/json"}, 415)
+            return self._watchlist(lambda: watchlist.update(body.get("add"), body.get("remove")))
         with _lock:
             if _state["running"]:
                 return self._json({"started": False, "reason": "ya hay un escaneo en curso"})
