@@ -19,8 +19,7 @@
 1. `git status` y `git log --oneline | head`: todo está en `main` y no hay remoto (el repo solo existe en este PC).
 2. `python tests\test_engine_logic.py` → debe acabar en «OK todos los tests (37/37)».
 3. Lee §1 (estado), §9 (trampas de los datos), §12 (pendientes) y §13 (cómo hacer un cambio). El resto es consulta.
-4. **Lo siguiente es la revisión visual de las fichas** (primer punto de §12): los métodos de cíclicas,
-   utilities, constructoras y deuda oculta nunca se han visto en pantalla.
+4. **Lo siguiente:** emisores en IFRS (primer punto de §12) y, con permiso del usuario, una copia fuera de este PC.
 
 **Cómo trabaja el usuario:** habla español, suele pedir «continúa con tu sugerencia» y espera que se avance sin
 muchas preguntas, con comprobaciones reales y un resumen final claro, incluido lo que no se ha podido verificar.
@@ -38,8 +37,7 @@ Hasta ahora cada mejora se ha hecho en su rama y se ha fusionado en `main` al te
 
   38 tienen datos incompletos (⚠). Las 17 «excelentes», por nota: LULU, DECK, CF, IT, ADBE, BKNG, PYPL, ACN,
   ZTS, AOS, CTSH, CMCSA, DVA, HON, INTU, UNH, PNR. Es el resultado de un filtro, no una recomendación.
-- **Sin comprobar:** el aspecto de las fichas nuevas. Su contenido se genera sin errores para las 503
-  (`tools/revisar_fichas.js`), pero la extensión del navegador estuvo desconectada.
+- Fichas, comparador, memo y ancho de móvil (390 px) **revisados en Chrome** el 2026-12-22 (§11.17).
 - `data/interesantes.csv` es del 2026-12-12, anterior a las correcciones: **obsoleto**, no usarlo.
 - `data/history/scan_2026-12-14_antes-de-correcciones.json` es el escaneo original y no es comparable:
   BKNG, EOG, APA y otras encabezaban la lista por errores de datos (§11.10).
@@ -497,15 +495,16 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
 16. **Traspaso (2026-12-22):** este documento puesto al día y `tools/` con las dos comprobaciones rápidas que hasta
     entonces eran scripts temporales.
 
+17. **Revisión visual (2026-12-22):** EOG, ATO, PHM, NVR, TXT, JPM, HST, comparador, memo y móvil. Tabla ordenada por
+    categoría y luego nota (`BUCKET_RANK` en `app.js`; «Veredicto» es ordenable), barras de desplazamiento oscuras, tablas
+    de la ficha sin recortes, cifras y unidades sin partir, historial sin filas idénticas del mismo día, y «Límites de este
+    análisis» en vez de «Motivos too hard» cuando la empresa no está en esa categoría. Sin ROIC anual en bancos y aseguradoras. Si la extensión de Chrome no
+    responde, comprobar que Chrome está abierto y la extensión conectada; el móvil se simula con un iframe de 390 px.
+
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
 **P0 — robustez/corrección**
-- [ ] **Revisión visual de las fichas** con `iniciar.bat`: EOG (ciclo), ATO (utility), PHM y NVR (constructora),
-  TXT (deuda oculta, balance s/d), JPM y un REIT como control; también el comparador con empresas de métodos
-  distintos y el memo. Mirar tablas anchas, textos cortados y móvil.
 - [ ] Emisores en IFRS (NU): el extractor solo lee `us-gaap`.
-- [ ] Ordenación por defecto de la tabla: por categoría y luego nota, para que V («observar») no quede entre las
-  primeras.
 
 **P1 — valor analítico**
 - [ ] Límites conocidos de los métodos nuevos, por si se quiere afinar: los umbrales se fijaron con criterio y mirando

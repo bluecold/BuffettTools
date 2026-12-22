@@ -1,7 +1,7 @@
 "use strict";
 const $ = s => document.querySelector(s);
 const state = {
-  results: [], errors: [], sortKey: "score", sortDir: -1,
+  results: [], errors: [], sortKey: "verdict", sortDir: -1,
   poller: null, resources: [], resKind: "", lastFocus: null, openTicker: null, compare: [], changes: null,
 };
 let watchlist = [];
@@ -10,8 +10,8 @@ const saveWatch = () => localStorage.setItem("buffett_watchlist", JSON.stringify
 
 const fmt = (x, d = 2) => x == null || isNaN(x) ? "—" : Number(x).toLocaleString("es-ES", { maximumFractionDigits: d, minimumFractionDigits: d });
 const fmtScore = s => s == null || isNaN(s) ? "—" : fmt(s, 1);
-const pct = x => x == null || isNaN(x) ? "—" : (x * 100).toFixed(1).replace(".", ",") + " %";
-const moneyB = x => x == null ? "—" : (Math.abs(x) >= 1e9 ? (x / 1e9).toFixed(1).replace(".", ",") + " mil M$" : Math.abs(x) >= 1e6 ? (x / 1e6).toFixed(0) + " M$" : fmt(x, 0));
+const pct = x => x == null || isNaN(x) ? "—" : (x * 100).toFixed(1).replace(".", ",") + "\u00a0%";
+const moneyB = x => x == null ? "—" : (Math.abs(x) >= 1e9 ? (x / 1e9).toFixed(1).replace(".", ",") + "\u00a0mil\u00a0M$" : Math.abs(x) >= 1e6 ? (x / 1e6).toFixed(0) + "\u00a0M$" : fmt(x, 0));
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const scoreCls = s => s == null ? "lo" : s >= 70 ? "hi" : s >= 50 ? "mid" : "lo";
 
@@ -180,6 +180,8 @@ function updateSortHeaders() {
   });
 }
 
+// Orden por categoría: mejor primero con sortDir -1; dentro de cada una, siempre por score descendente.
+const BUCKET_RANK = { excelente: 6, interesante: 5, observar: 4, poco: 3, descartar: 2, too_hard: 1 };
 function filtered() {
   const txt = $("#fText").value.trim().toLowerCase();
   const sec = $("#fSector").value, bucket = $("#fBucket").value;
@@ -198,12 +200,13 @@ function filtered() {
   const key = state.sortKey, dir = state.sortDir;
   const val = r => key === "roic" ? r.agg?.roicMedian5 : key === "fcfy" ? r.valuation?.fcfYieldNorm
     : key === "pe" ? r.valuation?.pe : key === "mos" ? r.valuation?.marginOfSafetyLow
-    : key === "price" ? r.price : key === "ticker" ? r.ticker : r.score;
+    : key === "price" ? r.price : key === "ticker" ? r.ticker
+    : key === "verdict" ? BUCKET_RANK[r.bucket] ?? 0 : r.score;
   rows.sort((a, b) => {
     const va = val(a), vb = val(b);
     if (typeof va === "string") return dir * va.localeCompare(vb);
     if (va == null) return 1; if (vb == null) return -1;
-    return dir * (va - vb);
+    return dir * (va - vb) || (b.score ?? -1) - (a.score ?? -1);
   });
   return rows;
 }
@@ -256,12 +259,12 @@ function checklist(r) {
   const item = (t, txt) => `<div class="check"><b>${t}</b><span>${txt}</span></div>`;
   return [
     item("1 · Círculo de competencia (carta 1996)",
-      r.tooHardReasons && r.tooHardReasons.length ? "Motivos «too hard»: " + r.tooHardReasons.map(esc).join(" ") :
+      r.tooHardReasons && r.tooHardReasons.length ? (r.bucket === "too_hard" ? "Motivos «too hard»: " : "Límites de este análisis: ") + r.tooHardReasons.map(esc).join(" ") :
       `Datos anuales sólidos (${a.nYears} años, ${a.firstYear}-${a.lastYear}). Aun así: ¿entiendes el negocio lo bastante para imaginarlo en 10 años? Solo tú puedes responderlo.`),
     item("2 · Cómo gana dinero y clientes",
       `Ingresos año ${a.lastYear}: ${moneyB((r.years || []).slice(-1)[0]?.revenue)}. Márgenes medianos 5a: bruto ${pct(a.grossMarginMedian5)}, operativo ${pct(a.operatingMarginMedian5)}, neto ${pct(a.netMarginMedian5)}. (El «por qué pagan» hay que leerlo en el 10-K.)`),
     item("3 · Foso — proxy cuantitativo (carta 2007)",
-      `Foso (proxy): <b>${esc(r.moatProxy || "—")}</b>. ${r.kind === "bank" || r.kind === "insurer" ? "" : `ROIC mediano 5a ${pct(a.roicMedian5)} · `}ROE ${pct(a.roeMedian5)} · calidad/foso ${s.calidadMoat != null ? fmt(s.calidadMoat, 1) : "s/d"}/100. Rentabilidad persistente = evidencia de foso; verifica si se ensancha (precios, cuota, marca…).`),
+      `Foso: <b>${esc(r.moatProxy || "—")}</b>. ${r.kind === "bank" || r.kind === "insurer" ? "" : `ROIC mediano 5a ${pct(a.roicMedian5)} · `}ROE ${pct(a.roeMedian5)} · calidad/foso ${s.calidadMoat != null ? fmt(s.calidadMoat, 1) : "s/d"}/100. Rentabilidad persistente = evidencia de foso; verifica si se ensancha (precios, cuota, marca…).`),
     item("4 · Capital, deuda sensata y owner earnings", !isGeneral(r)
       ? `Se usa el método ${esc(r.kindLabel || "")}: ${r.kind === "utility" ? `su FCF negativo suele ser inversión en red y no puntúa. Deuda/EBITDA ${a.debtToEbitdaMedian5 != null ? fmt(a.debtToEbitdaMedian5, 1) + "×" : "s/d"} · cobertura ${a.interestCoverageMedian5 != null ? fmt(a.interestCoverageMedian5, 1) + "×" : "s/d"}, con umbrales propios.` : "el FCF y la deuda/EBITDA industriales no describen este negocio."} Balance ${s.balance != null ? fmt(s.balance, 1) : "s/d"}/100 (detalle arriba).`
       : `FCF positivo ${pct(a.fcfPositiveRatio5)} de los últimos 5 años · conversión FCF/beneficio ${pct(a.fcfConversionMedian5)} · margen FCF ${pct(a.fcfMarginMedian5)}. Deuda/EBITDA ${a.debtToEbitdaMedian5 != null ? fmt(a.debtToEbitdaMedian5, 1) + "×" : "s/d"} · cobertura de intereses ${a.interestCoverageMedian5 != null ? fmt(a.interestCoverageMedian5, 1) + "×" : "s/d"}.`),
@@ -348,7 +351,7 @@ function openDetail(ticker) {
   state.openTicker = ticker;
   const s = r.subs || {};
   const rows10 = (r.years || []).slice(-10).map(y =>
-    `<tr><td style="text-align:left">${y.year}</td><td>${moneyB(y.revenue)}</td><td>${moneyB(y.netIncome)}</td><td>${moneyB(y.fcf)}</td><td>${moneyB(y.ownerEarnings)}</td><td>${pct(y.roic)}</td><td>${pct(y.netMargin)}</td></tr>`).join("");
+    `<tr><td style="text-align:left">${y.year}</td><td>${moneyB(y.revenue)}</td><td>${moneyB(y.netIncome)}</td><td>${moneyB(y.fcf)}</td><td>${moneyB(y.ownerEarnings)}</td><td>${r.kind === "bank" || r.kind === "insurer" ? "—" : pct(y.roic)}</td><td>${pct(y.netMargin)}</td></tr>`).join("");
   const secId = r.cik || r.ticker;
   showDrawer(`
     <button class="ghost" id="btnClose">✕ Cerrar</button>
@@ -364,7 +367,7 @@ function openDetail(ticker) {
       <span>Capitalización aprox.</span><b>${r.marketCapApprox ? moneyB(r.marketCapApprox) : "—"}</b>
       <span>Datos</span><b>${esc(r.fundamentalsAsOf || "")}</b>
       <span>Calidad de datos</span><b>${esc(qualityText(r.dataQuality))}</b>
-      <span>Foso (proxy)</span><b>${esc(r.moatProxy || "—")}</b>
+      <span>Foso</span><b>${esc(r.moatProxy || "—")}</b>
     </div>
     <h3>Puntuación por bloques</h3>
     ${subBar("Calidad / foso", s.calidadMoat)}${subBar("Consistencia · owner earnings", s.consistenciaOwner)}
@@ -500,7 +503,9 @@ async function loadHistory(ticker) {
   const d = await fetch("/api/history/" + encodeURIComponent(ticker)).then(x => x.json()).catch(() => null);
   const box = $("#histBox");
   if (!box || state.openTicker !== ticker) return;
-  const s = d?.series || [];
+  // Escaneos seguidos del mismo día con idéntico resultado: basta el último.
+  const same = (a, b) => b && a.date.slice(0, 10) === b.date.slice(0, 10) && ["verdict", "score", "price", "mos"].every(k => a[k] === b[k]);
+  const s = (d?.series || []).filter((h, i, all) => !same(h, all[i + 1]));
   box.innerHTML = s.length ? `<div class="tablewrap"><table><thead><tr><th style="text-align:left">Escaneo</th><th style="text-align:left">Veredicto</th><th>Score</th><th>Precio</th><th>Margen seg.</th></tr></thead><tbody>${s.slice(-12).reverse().map(h =>
     `<tr><td>${esc(h.date.slice(0, 10))}</td><td>${esc(h.verdict)}</td><td>${fmtScore(h.score)}</td><td>${fmt(h.price)}</td><td>${pct(h.mos)}</td></tr>`).join("")}</tbody></table></div>`
     : `<p class="small">Aún no hay escaneos guardados de esta empresa.</p>`;
