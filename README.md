@@ -14,7 +14,7 @@ cartas oficiales de Berkshire 1977-2024, meetings y escritos), incluido en `buff
 
 Escanea acciones de EE. UU. con datos reales (sin inventar cifras):
 
-- **Fundamentales:** SEC EDGAR XBRL *Company Facts* (formularios 10-K/20-F anuales).
+- **Fundamentales:** SEC EDGAR XBRL *Company Facts* (formularios anuales 10-K, 20-F y 40-F).
 - **Precios:** Yahoo Finance (serie semanal de 1 año).
 - **Universo:** S&P 500 (Wikipedia), un subconjunto curado de 75 grandes compañías,
   un peer-set «estilo Berkshire» o tus propios tickers.
@@ -54,12 +54,25 @@ con tu **watchlist** en el navegador (★) y un **memo por empresa** listo para 
 
 Los de bancos, aseguradoras, utilities y REIT son aproximaciones y no pueden dar «Excelente»: los créditos, las reservas, los inmuebles y el regulador no se ven en estos datos.
 
+**Indicadores complementarios.** Se ven en la ficha y en el memo, y se puede filtrar por la mayoría. No cambian la nota:
+
+- **Tendencia del foso:** si la rentabilidad y los márgenes recientes mejoran o empeoran.
+- **Dólar retenido:** beneficio nuevo por cada dólar no repartido.
+- **Owner earnings:** restando toda la inversión o solo la de mantenimiento.
+- **Precio de las recompras:** frente al rango de valor estimado.
+- **Alertas contables:** cobros o inventario que crecen más que las ventas, beneficio que no llega a caja, o mucho fondo
+  de comercio con poca rentabilidad.
+
+**Empresas extranjeras.** Admite cuentas en IFRS y en otras monedas (convertidas a dólares al cambio actual) y lee en el
+informe anual cuántas acciones representa cada ADR. Si no queda claro, no da valoración. A algunas les faltan datos en la SEC, y la ficha lo avisa.
+
 **Además:** qué crecimiento descuenta el precio (DCF inverso) y tabla de sensibilidad en cada ficha, comparador de 2-3 empresas,
 y cambios respecto al escaneo anterior, con tu watchlist primero.
 
 ## Uso
 
-Requisito: Python 3.10+. Nada que instalar.
+Requisito: Python 3.10+. Nada que instalar. Dentro de la app, pulsa **«Cómo usar la app»** (o el nombre «Buffett Lens»)
+para abrir la guía: primeros pasos, veredictos, cómo leer una ficha, filtros listos, errores frecuentes y glosario.
 
 **Lo más fácil en Windows:** doble clic en **`iniciar.bat`**. Arranca el servidor y abre el navegador; para detenerlo,
 cierra la ventana. Para usar otro puerto: `iniciar.bat 8080`.
@@ -98,6 +111,8 @@ buffett/
   valuation.py          DCF de owner earnings -> rango de valor intrínseco
   scoring.py            Score Buffett por bloques + veredicto + riesgos + «too hard»
   sectors.py            Métodos de bancos, aseguradoras, cíclicas, utilities y REIT
+  indicators.py         Indicadores complementarios y alertas contables (no puntúan)
+  foreign.py            Emisores extranjeros: IFRS, moneda y proporción del ADR
   history.py            Historial de escaneos y cambios
   prompts.py            Memo por empresa (master prompt + datos) y catálogo de recursos
   resources.json        Los 127 recursos de hft.md (prompts CC0 incluidos, con su texto)

@@ -385,6 +385,7 @@ function openDetail(ticker) {
   const secId = r.cik || r.ticker;
   showDrawer(`
     <button class="ghost" id="btnClose">✕ Cerrar</button>
+    <button class="ghost" id="btnFichaHelp">? Cómo leer esta ficha</button>
     <h2>${esc(r.ticker)} <span style="color:var(--muted);font-size:1rem">${esc(r.name)}</span></h2>
     <p><span class="chip ${esc(r.bucket || "")}">${esc(r.verdict || "")}</span>
        <span class="score ${scoreCls(r.score)}">${fmtScore(r.score)}/100</span>
@@ -419,6 +420,7 @@ function openDetail(ticker) {
     <p><button id="btnMemo" class="secondary">⧉ Copiar memo</button>
     <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(secId)}&type=${esc(r.foreign?.form || "10-K")}" target="_blank" rel="noopener">Leer sus ${esc(r.foreign?.form || "10-K")} en la SEC ↗</a></p>
     <p class="small">Label Buffett: «${esc(r.verdict || "")}». Esto no es una recomendación de compra/venta.</p>`);
+  $("#btnFichaHelp").onclick = () => openGuide("g-ficha", ticker);
   loadHistory(ticker);
   const cmpBtn = $("#btnCmpDetail");
   const cmpText = () => {
@@ -463,6 +465,43 @@ function closeDetail() {
   document.body.style.overflow = "";
   state.openTicker = null;
   if (state.lastFocus && typeof state.lastFocus.focus === "function") state.lastFocus.focus();
+}
+
+/* ---------- guía de uso ---------- */
+const RECIPES = {
+  mejoran: { fMoat: "se ensancha", fAccounting: "sin alertas" },
+  margen: { fScore: "70", fMOS: true },
+  esperar: { fScore: "70", fBucket: "observar" },
+  revisar: { fBucket: "interesante", fAccounting: "con alertas" },
+};
+function applyRecipe(name) {
+  if (!state.results.length) {
+    closeDetail();
+    $("#scanPanel").scrollIntoView();
+    $("#scanStatus").textContent = "Primero haz un escaneo; después podrás aplicar los filtros de la guía.";
+    return;
+  }
+  clearFilters();
+  for (const [id, v] of Object.entries(RECIPES[name])) {
+    if (typeof v === "boolean") $("#" + id).checked = v; else $("#" + id).value = v;
+  }
+  $("#fScoreVal").textContent = $("#fScore").value;
+  applyFilters();
+  closeDetail();
+  $("#fText").closest(".panel").scrollIntoView();
+}
+/* section: ancla inicial; backTo: ticker de la ficha a la que volver. */
+function openGuide(section, backTo) {
+  state.openTicker = null;
+  showDrawer(`<button class="ghost" id="btnClose">✕ Cerrar</button>
+    ${backTo ? `<button class="ghost" id="btnBack">← Volver a ${esc(backTo)}</button>` : ""}
+    <h2>Guía de uso</h2>${$("#guideTpl").innerHTML}`, true);
+  const drawer = $("#drawer");
+  const go = id => drawer.querySelector("#" + id)?.scrollIntoView({ block: "start" });
+  if (backTo) $("#btnBack").onclick = () => openDetail(backTo);
+  drawer.querySelectorAll("[data-goto]").forEach(b => b.onclick = () => go(b.dataset.goto));
+  drawer.querySelectorAll("[data-recipe]").forEach(b => b.onclick = () => applyRecipe(b.dataset.recipe));
+  if (section) go(section);
 }
 
 /* ---------- comparador ---------- */
@@ -650,6 +689,7 @@ $("#watchBody").addEventListener("click", e => {
 $("#changesBody").addEventListener("click", e => {
   const a = e.target.closest("[data-open]"); if (a) { e.preventDefault(); openDetail(a.dataset.open); }
 });
+document.querySelectorAll("[data-guide]").forEach(b => b.onclick = () => openGuide());
 $("#btnCompare").onclick = openCompare;
 $("#btnCompareClear").onclick = () => { state.compare = []; renderCompareBar(); };
 $("#scrim").onclick = closeDetail;

@@ -38,7 +38,6 @@ Hasta ahora cada mejora se ha hecho en su rama y se ha fusionado en `main` al te
   38 tienen datos incompletos (⚠). Las 17 «excelentes», por nota: LULU, DECK, CF, IT, ADBE, BKNG, PYPL, ACN,
   ZTS, AOS, CTSH, CMCSA, DVA, HON, INTU, UNH, PNR. Es el resultado de un filtro, no una recomendación.
 - Fichas, comparador, memo y ancho de móvil (390 px) **revisados en Chrome** el 2026-12-22 (§11.17).
-- `data/interesantes.csv` es del 2026-12-12, anterior a las correcciones: **obsoleto**, no usarlo.
 - `data/history/scan_2026-12-14_antes-de-correcciones.json` es el escaneo original y no es comparable:
   BKNG, EOG, APA y otras encabezaban la lista por errores de datos (§11.10).
 - Git local desde el 2026-12-22. No se versionan `data/cache/`, `data/raw/`, `data/last_scan.json` ni `data/history/`.
@@ -92,7 +91,6 @@ data/
   raw/                    XBRL crudo para tools/repuntuar.py (opcional)
   cache/                  Caché SEC/Yahoo/Wikipedia (TTL §5; borrar para forzar refresco)
   last_scan.json          Último escaneo (lo lee la web al arrancar)
-  interesantes.csv        Export de CLI del 2026-12-12 (obsoleto)
 ```
 
 **Flujo de datos:** `engine.scan()` resuelve el universo (preset/tickers) → por cada
@@ -545,6 +543,11 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
     web. «Sin dato o no aplica» es una opción propia: «sin alertas» no incluye a las no revisadas. Corregido: con score mínimo 0 se
     ocultaban las empresas sin nota (HONA, VYLR).
 
+22. **Guía de uso y limpieza (2026-12-22):** la guía es `<template id="guideTpl">` en `index.html` y se abre en el panel lateral con
+    `openGuide(sección, ticker)`: desde el nombre de la app, el botón de la cabecera y «Cómo leer esta ficha». Sus cuatro filtros listos son
+    `RECIPES` en `app.js`. **Repite umbrales de veredicto y duración de la caché: si cambian, actualízala.** Se quitó
+    `data/interesantes.csv` (obsoleto) y se borraron las ramas ya fusionadas.
+
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
 **P0 — robustez/corrección**
@@ -564,8 +567,6 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
   contra el último 13F antes de presentarlo (hoy es solo un universo de estudio).
 
 **P2 — producto/operación**
-- [ ] Borrar las ramas ya fusionadas (`ciclicas`, `utilities`, `constructoras`, `deuda-oculta`, `mejoras`,
-  `correcciones-datos`) y regenerar o quitar `data/interesantes.csv`, si el usuario quiere.
 - [ ] Tests de la API (mockeando red).
 - [ ] Considerar `Dockerfile` (python:3-alpine basta).
 - [ ] Caché en SQLite si se quiere escanear el S&P 500 a diario (hoy: JSON por ticker, ok).

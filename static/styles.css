@@ -13,6 +13,24 @@ header.hero{padding:2.2rem 1.2rem 1rem;max-width:1400px;margin:0 auto}
 .eyebrow{color:var(--accent);letter-spacing:.14em;text-transform:uppercase;font-size:.75rem;font-weight:700}
 h1{margin:.3rem 0 .4rem;font-size:2.1rem;line-height:1.1}
 .hero p{color:var(--muted);max-width:880px;margin:.2rem 0}
+.apptitle{background:none;color:inherit;border:0;padding:0;font:inherit;text-decoration:underline dotted var(--accent) 2px;text-underline-offset:.2em}
+.apptitle:hover{color:var(--accent)}
+.hero .herobtns{margin:.6rem 0}
+.guide{font-size:.92rem;line-height:1.5}
+.guide h3{margin:1.6rem 0 .5rem;scroll-margin-top:.8rem}
+.guide li{margin:.4rem 0}
+.guide ol,.guide ul{padding-left:1.3rem}
+.guide dt{font-weight:700;margin-top:.6rem}
+.guide dd{margin:0;color:var(--muted)}
+.guidenav{display:flex;flex-wrap:wrap;gap:.4rem;margin:.8rem 0}
+.guidenav button{font-weight:500;font-size:.82rem;padding:.35rem .7rem}
+.guide tbody tr{cursor:auto}
+.guide tbody tr:hover{background:none}
+.drawer .guide td{white-space:normal;text-align:left;vertical-align:top;padding:.5rem .5rem .5rem 0}
+.drawer .guide td:first-child{white-space:nowrap}
+.recipes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.6rem}
+.recipes button{text-align:left}
+.recipes span{display:block;font-weight:400;font-size:.8rem;color:var(--muted);margin-top:.15rem}
 .warnbox{border:1px solid #4a3d16;background:#221c0d;color:#f0d48a;padding:.6rem .9rem;border-radius:10px;font-size:.85rem;max-width:880px}
 main{max-width:1400px;margin:0 auto;padding:0 1.2rem 3rem}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:1rem 1.1rem;margin:1rem 0}

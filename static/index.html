@@ -9,7 +9,8 @@
 <body>
 <header class="hero">
   <div class="eyebrow">Educación · Sin asesoramiento de inversión</div>
-  <h1>Buffett Lens: acciones de EE. UU. con el checklist de Warren Buffett</h1>
+  <h1><button type="button" class="apptitle" data-guide title="Abrir la guía de uso">Buffett Lens</button>: acciones de EE. UU. con el checklist de Warren Buffett</h1>
+  <p class="herobtns"><button type="button" class="secondary" data-guide>📖 Cómo usar la app</button></p>
   <p>Un screener construido sobre el material de <a href="https://hft.md/warren-buffett/" target="_blank" rel="noopener">hft.md/warren-buffett</a> (127 recursos: el master prompt y
   los 13 prompts CC0, skills y agentes de GitHub, y enlace a las cartas oficiales de Berkshire 1977-2024).
   Analiza fundamentales reales de la <b>SEC EDGAR (10-K)</b> y precios de mercado: foso, owner earnings, deuda sensata,
@@ -190,7 +191,7 @@
     </details>
     <details>
       <summary>Fuentes y límites</summary>
-      <p class="small">Fundamentales: SEC EDGAR XBRL (Company Facts, formularios 10-K/20-F anuales) — sin datos inventados.
+      <p class="small">Fundamentales: SEC EDGAR XBRL (Company Facts, formularios anuales 10-K, 20-F y 40-F) — sin datos inventados. Las cuentas en otra moneda se convierten a dólares al cambio actual.
       Precios: Yahoo Finance (1 año semanal). Universo S&P 500: Wikipedia. Las empresas cíclicas (energía, metales, automóvil, constructoras,
       semiconductores…) se valoran con el beneficio de mitad de un ciclo de 10 años; en las constructoras se contrasta
       además con el valor contable y el ROE medio desde 2008. Bancos y aseguradoras se puntúan con ROE, capital y
@@ -227,7 +228,105 @@
   <button class="ghost" id="btnCompareClear">Vaciar</button>
 </div>
 <div class="scrim" id="scrim"></div>
-<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Detalle de empresa" aria-hidden="true"></aside>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Panel de detalle" aria-hidden="true"></aside>
+
+<template id="guideTpl">
+  <div class="guide">
+    <p>Buffett Lens lee las cuentas oficiales de muchas empresas y te ayuda a decidir <b>cuáles merece la pena estudiar</b>. No te dice qué comprar: te ahorra tiempo descartando.</p>
+    <nav class="guidenav" aria-label="Secciones de la guía">
+      <button class="kchip" data-goto="g-pasos">Primeros pasos</button>
+      <button class="kchip" data-goto="g-veredictos">Veredictos</button>
+      <button class="kchip" data-goto="g-ficha">Leer una ficha</button>
+      <button class="kchip" data-goto="g-indicadores">Indicadores</button>
+      <button class="kchip" data-goto="g-filtros">Filtros listos</button>
+      <button class="kchip" data-goto="g-errores">Errores frecuentes</button>
+      <button class="kchip" data-goto="g-glosario">Glosario</button>
+      <button class="kchip" data-goto="g-problemas">Problemas</button>
+    </nav>
+
+    <h3 id="g-pasos">Primeros pasos</h3>
+    <ol>
+      <li><b>Escanea.</b> Elige un universo y pulsa «Escanear». Empieza por el curado (75 empresas); el S&amp;P 500 tarda unos minutos la primera vez. ¿Solo te interesa una empresa? Usa «Análisis rápido».</li>
+      <li><b>Filtra.</b> La tabla sale ordenada por veredicto y nota. Acótala por sector, precio o indicadores hasta quedarte con pocas.</li>
+      <li><b>Abre la ficha</b> pulsando una fila. Busca motivos para descartarla antes que motivos para que te guste.</li>
+      <li><b>Compara</b> dos o tres con «⇄ Comparar», mejor si son del mismo sector.</li>
+      <li><b>Marca ★</b> las que quieras seguir. En próximos escaneos verás primero qué ha cambiado en ellas.</li>
+      <li><b>Estudia de verdad.</b> Copia el memo en tu IA para preparar preguntas y busca las respuestas en el informe anual (10-K).</li>
+    </ol>
+
+    <h3 id="g-veredictos">Qué significa cada veredicto</h3>
+    <div class="tablewrap"><table><tbody>
+      <tr><td><span class="chip excelente">Excelente</span></td><td>Nota de 75 o más, con buena calidad, balance sano, precio razonable y datos completos. Es la primera de la lista para estudiar, no una compra.</td></tr>
+      <tr><td><span class="chip interesante">Interesante</span></td><td>Nota de 62 o más y precio razonable. Bancos, aseguradoras, REIT y utilities no pasan de aquí: su riesgo no se ve entero en estos datos.</td></tr>
+      <tr><td><span class="chip observar">Observar</span></td><td>Nota de 50 o más, pero algo falla. Si dice «esperar mejor precio», el negocio puede ser muy bueno y estar caro.</td></tr>
+      <tr><td><span class="chip poco">Poco atractivo</span></td><td>Entre 38 y 50: pocas señales a favor.</td></tr>
+      <tr><td><span class="chip descartar">Descartar</span></td><td>Menos de 38 con los datos actuales.</td></tr>
+      <tr><td><span class="chip too_hard">Demasiado difícil</span></td><td>Menos de 4 años de datos. No es mala nota: es que no se puede juzgar.</td></tr>
+    </tbody></table></div>
+    <p class="small">⚠ junto al ticker: faltan datos esenciales y la nota es solo orientativa.</p>
+
+    <h3 id="g-ficha">Cómo leer una ficha, en orden</h3>
+    <ol>
+      <li><b>Calidad de datos.</b> Si es «baja», lee qué falta antes de fiarte de lo demás.</li>
+      <li><b>Puntuación por bloques.</b> Importa más dónde falla que la nota total. Un 75 con balance flojo no es lo mismo que un 75 caro.</li>
+      <li><b>Rango de valor.</b> La banda verde es lo que podría valer y la línea dorada, el precio. A la izquierda de la banda hay margen; a la derecha, el precio ya cuenta con que todo vaya bien.</li>
+      <li><b>Qué descuenta el precio.</b> El crecimiento que haría falta para justificarlo. Compáralo con el que ha tenido.</li>
+      <li><b>Riesgos y alertas contables.</b> Son preguntas que llevar al informe anual.</li>
+      <li><b>Serie de 10 años.</b> Busca regularidad: un año excepcional engaña.</li>
+    </ol>
+
+    <h3 id="g-indicadores">Indicadores complementarios (no cambian la nota)</h3>
+    <dl>
+      <dt>Tendencia del foso</dt><dd>Si la rentabilidad y los márgenes de los últimos 3 años mejoran o empeoran frente a los anteriores.</dd>
+      <dt>Dólar retenido</dt><dd>Cuánto beneficio nuevo ha creado cada dólar que la empresa no repartió. Si reparte casi todo, no mide nada.</dd>
+      <dt>Owner earnings</dt><dd>La caja que quedaría para el dueño. Se da restando toda la inversión y restando solo la de mantenimiento.</dd>
+      <dt>Precio de las recompras</dt><dd>Si la acción ha cotizado este año por encima o por debajo del valor estimado mientras la empresa recompraba.</dd>
+      <dt>Alertas contables</dt><dd>Cobros o inventario que crecen más que las ventas, beneficio que no llega a caja, o mucho fondo de comercio con poca rentabilidad.</dd>
+    </dl>
+    <p class="small">«s/d» significa sin dato o que no se aplica a ese negocio. No es una mala señal.</p>
+
+    <h3 id="g-filtros">Filtros listos para probar</h3>
+    <p class="small">Sustituyen a los filtros que tengas puestos. Necesitan un escaneo hecho.</p>
+    <div class="recipes">
+      <button class="secondary" data-recipe="mejoran"><b>Negocios que mejoran</b><span>Foso que se ensancha y sin alertas contables</span></button>
+      <button class="secondary" data-recipe="margen"><b>Calidad con margen</b><span>Nota de 70 o más y margen de seguridad positivo</span></button>
+      <button class="secondary" data-recipe="esperar"><b>Buenos, pero sin buen precio</b><span>«Observar» con nota de 70 o más: casi todas por caras, alguna sin valoración fiable</span></button>
+      <button class="secondary" data-recipe="revisar"><b>Para mirar con lupa</b><span>«Interesantes» con alguna alerta contable</span></button>
+    </div>
+
+    <h3 id="g-errores">Errores frecuentes</h3>
+    <ul>
+      <li><b>Tomar la nota como predicción.</b> Nadie ha comprobado que una nota alta anticipe rentabilidad. Los umbrales son un criterio razonado, no una ley.</li>
+      <li><b>Comparar notas entre sectores.</b> Un banco y un fabricante se puntúan con métodos distintos.</li>
+      <li><b>Creer que barato es ganga.</b> Un P/E bajo puede ser un negocio que se deteriora: mira la tendencia y los riesgos.</li>
+      <li><b>Fiarse del foso «ancho».</b> Solo indica buena rentabilidad pasada. Por qué los clientes no se van tienes que averiguarlo tú.</li>
+      <li><b>Olvidar tu círculo de competencia.</b> Si no sabes explicar cómo gana dinero, déjala pasar.</li>
+    </ul>
+    <p class="warnbox">Si no quieres dedicar tiempo a estudiar empresas, Buffett aconsejó a la mayoría un fondo índice del S&amp;P 500 de bajo coste (cartas de 2013 y 2016).</p>
+
+    <h3 id="g-glosario">Glosario</h3>
+    <dl>
+      <dt>Foso</dt><dd>Lo que impide a la competencia quitarle los beneficios: marca, costes, red, licencias…</dd>
+      <dt>ROIC / ROE</dt><dd>Beneficio que obtiene por cada dólar invertido en el negocio / por cada dólar de los accionistas.</dd>
+      <dt>FCF</dt><dd>Flujo de caja libre: el dinero que entra por el negocio menos lo que invierte.</dd>
+      <dt>FCF yield</dt><dd>Ese flujo dividido entre lo que cuesta toda la empresa en bolsa. Más alto, más barata.</dd>
+      <dt>P/E</dt><dd>Cuántos años del beneficio actual pagas al comprar la acción.</dd>
+      <dt>P/VC</dt><dd>Precio frente al patrimonio por acción. Útil sobre todo en bancos y aseguradoras.</dd>
+      <dt>Margen de seguridad</dt><dd>Cuánto más barato está el precio que el valor prudente. Si es negativo, el precio lo supera.</dd>
+      <dt>DCF</dt><dd>Valorar una empresa sumando la caja que podría dar en el futuro, descontada a hoy.</dd>
+      <dt>10-K / 20-F</dt><dd>Informe anual oficial de las empresas de EE. UU. / de muchas extranjeras.</dd>
+      <dt>ADR</dt><dd>Título que representa acciones extranjeras en EE. UU. Uno puede equivaler a varias acciones.</dd>
+    </dl>
+
+    <h3 id="g-problemas">Si algo no va</h3>
+    <dl>
+      <dt>Una empresa no aparece o da error</dt><dd>Comprueba el ticker de EE. UU. (Berkshire es BRK-B). Las que no presentan cuentas anuales en la SEC no se pueden analizar.</dd>
+      <dt>Los datos parecen antiguos</dt><dd>Los precios se guardan 12 horas y las cuentas, 7 días. Vuelve a escanear pasado ese tiempo.</dd>
+      <dt>Un veredicto cambió sin noticias</dt><dd>Puede ser el precio o una mejora del método; en «Cambios» se avisa cuando es lo segundo.</dd>
+      <dt>He perdido mis estrellas</dt><dd>Se guardan solo en este navegador. Exporta la lista de vez en cuando.</dd>
+    </dl>
+  </div>
+</template>
 
 <script src="/app.js"></script>
 </body>
