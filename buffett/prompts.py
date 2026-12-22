@@ -30,7 +30,7 @@ def _num(x, dec=2):
 def _indicator_lines(ind: dict) -> list[str]:
     """Indicadores informativos con dato; los que no aplican se omiten."""
     out = []
-    t, d, o, b = (ind.get(k) or {} for k in ("moatTrend", "retainedDollar", "ownerEarnings", "buybacks"))
+    t, d, o, b, a = (ind.get(k) or {} for k in ("moatTrend", "retainedDollar", "ownerEarnings", "buybacks", "accounting"))
     if t.get("status"):
         out.append(f"- Tendencia del foso: {t['status']} (últimos 3 años frente a los anteriores: "
                    + "; ".join(f"{i['label']} {_pct(i['before'])} → {_pct(i['now'])}" for i in t["items"]) + ")")
@@ -44,6 +44,11 @@ def _indicator_lines(ind: dict) -> list[str]:
     if b.get("status"):
         out.append(f"- Recompras: precio medio de 12 meses {b['status']} estimado"
                    + ("; las acciones no bajan, solo compensan la dilución" if b.get("offsetsDilution") else ""))
+    if a.get("flags"):
+        out.append("- Alertas contables (busca la explicación en el informe anual): " + "; ".join(
+            f"{g['text']} ({_pct(g['before']) + ' → ' if g.get('before') is not None else ''}{_pct(g['now'])} {g['unit']})" for g in a["flags"]))
+    elif a.get("status"):
+        out.append("- Sin alertas contables en: " + ", ".join(a["checked"]))
     return out
 
 

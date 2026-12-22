@@ -77,11 +77,21 @@ CONCEPTS: dict[str, list[str]] = {
     "buybacks": ["PaymentsForRepurchaseOfCommonStock", "PaymentsForRepurchaseOfEquity"],
 }
 
+# Solo para las alertas contables (indicators.py). Una única etiqueta por serie: mezclar «clientes» con
+# «clientes y otros» entre un año y otro fabricaría un salto que no existe.
+SINGLE_TAG = {
+    "receivables": ["AccountsReceivableNetCurrent", "ReceivablesNetCurrent", "AccountsNotesAndLoansReceivableNetCurrent",
+                    "AccountsAndOtherReceivablesNetCurrent", "AccountsReceivableNet",
+                    "CurrentTradeReceivables", "TradeAndOtherCurrentReceivables"],
+    "inventory": ["InventoryNet", "Inventories"],
+    "goodwill": ["Goodwill"],
+}
+
 SHARE_FIELDS = ("sharesDiluted", "sharesBasic")
 FLOW_FIELDS = ("revenue", "netIncome", "ocf")
 
 # Subir al cambiar CONCEPTS o la extracción: invalida sola la caché data/cache/sec_*.json.
-METRICS_VERSION = 9
+METRICS_VERSION = 10
 
 
 def _period_year(end_str: str) -> int | None:
@@ -265,6 +275,13 @@ def extract_years(facts: dict) -> dict[int, dict[str, float]]:
     # Un ejercicio existe solo si tiene cuenta de resultados o flujo de caja. Sin esto, la
     # fecha de portada del 10-K o un balance suelto crean un «último año» vacío.
     by_year = {y: d for y, d in by_year.items() if any(k in d for k in FLOW_FIELDS)}
+
+    for field, tags in SINGLE_TAG.items():
+        series = [_annual_series(gaap.get(tag), "USD") for tag in tags]
+        best = max(series, key=lambda s: sum(y in s for y in sorted(by_year)[-6:]))  # a igualdad, la primera
+        for y, v in best.items():
+            if y in by_year:
+                by_year[y][field] = v
 
     splits = detect_splits(facts)
     eps = _annual_series(gaap.get("EarningsPerShareDiluted"), "USD/shares")

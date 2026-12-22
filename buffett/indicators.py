@@ -139,6 +139,50 @@ def buyback_price(years, kind, valuation, closes, shares_cagr, market_cap) -> di
             "note": "Compara el precio medio de los últimos 12 meses, no el que pagó la empresa, con un rango prudente." + extra}
 
 
+def accounting_flags(years, kind) -> dict:
+    """Señales de que el beneficio puede ser de peor calidad de lo que parece. Son preguntas para el 10-K, no acusaciones."""
+    if kind == "homebuilder":
+        return _na("No aplica a constructoras: su caja y su inventario se mueven con la compra de suelo.")
+    if kind not in GENERAL:
+        return _na("No aplica: el balance de este negocio se lee de otra forma.")
+    last = years[-1]["year"]
+    recent = [r for r in years if r["year"] > last - 2]
+    before = [r for r in years if last - 5 < r["year"] <= last - 2]
+    checked, flags = [], []
+
+    def weight(rows, field):
+        return [r[field] / r["revenue"] for r in rows if r.get(field) is not None and r.get("revenue")]
+
+    for field, label in (("receivables", "cobros pendientes"), ("inventory", "inventario")):
+        a, b = weight(before, field), weight(recent, field)
+        if len(a) < 3 or len(b) < 2:
+            continue
+        checked.append(label)
+        old, new = st.mean(a), st.mean(b)
+        # Los dos últimos años por encima, no un cierre suelto.
+        if new > 1.25 * old and new - old >= 0.015 and min(b) > max(a):
+            flags.append({"key": field, "text": f"{label} crecen más que las ventas" if field == "receivables" else f"{label} crece más que las ventas",
+                          "before": old, "now": new, "unit": "de los ingresos"})
+    five = [r for r in years if r["year"] > last - 5 and r.get("ocf") is not None and r.get("netIncome") is not None]
+    if len(five) == 5 and sum(r["netIncome"] for r in five) > 0:
+        checked.append("caja frente a beneficio")
+        ratio = sum(r["ocf"] for r in five) / sum(r["netIncome"] for r in five)
+        if ratio < 0.8:
+            flags.append({"key": "cash", "text": "el beneficio no llega a caja", "now": ratio, "unit": "del beneficio de 5 años entró como flujo operativo"})
+    end = years[-1]
+    roic = _med(r.get("roic") for r in years if r["year"] > last - 5)
+    if end.get("goodwill") is not None and end.get("assets") and roic is not None:
+        checked.append("fondo de comercio")
+        share = end["goodwill"] / end["assets"]
+        if share >= 0.30 and roic < 0.08:
+            flags.append({"key": "goodwill", "text": "mucho fondo de comercio y poca rentabilidad", "now": share, "roic": roic, "unit": "de los activos"})
+    if len(checked) < 2:
+        return _na("Faltan datos de cobros, inventario, caja o fondo de comercio.")
+    n = len(flags)
+    return {"status": f"{n} alerta{'s' if n > 1 else ''}" if n else "sin alertas", "flags": flags, "checked": checked,
+            "note": "Revisado: " + ", ".join(checked) + ". Una compra o un cambio de negocio también las activan: la explicación está en el 10-K."}
+
+
 def compute(metrics, scored, price, closes) -> dict:
     years, agg, kind = metrics["years"], metrics["agg"], scored["kind"]
     if not years:
@@ -148,4 +192,5 @@ def compute(metrics, scored, price, closes) -> dict:
     cap = price * v["sharesUsed"] if ok else None
     return {"moatTrend": moat_trend(years, kind), "retainedDollar": retained_dollar(years, kind),
             "ownerEarnings": maintenance_earnings(years, kind, cap),
-            "buybacks": buyback_price(years, kind, v, closes, agg.get("sharesCagr"), cap)}
+            "buybacks": buyback_price(years, kind, v, closes, agg.get("sharesCagr"), cap),
+            "accounting": accounting_flags(years, kind)}

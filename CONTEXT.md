@@ -17,9 +17,9 @@
 ## 0. Retomar el trabajo en 5 minutos
 
 1. `git status` y `git log --oneline | head`: todo está en `main`; remoto `origin` = https://github.com/bluecold/BuffettTools (**público**: nada privado en los commits).
-2. `python tests\test_engine_logic.py` → debe acabar en «OK todos los tests (42/42)».
+2. `python tests\test_engine_logic.py` → debe acabar en «OK todos los tests (44/44)».
 3. Lee §1 (estado), §9 (trampas de los datos), §12 (pendientes) y §13 (cómo hacer un cambio). El resto es consulta.
-4. **Lo siguiente:** elegir en §12 (IFRS ya está hecho, §11.19).
+4. **Lo siguiente:** elegir en §12 (IFRS y alertas contables ya están hechos, §11.19-20).
 
 **Cómo trabaja el usuario:** habla español, suele pedir «continúa con tu sugerencia» y espera que se avance sin
 muchas preguntas, con comprobaciones reales y un resumen final claro, incluido lo que no se ha podido verificar.
@@ -27,9 +27,9 @@ Hasta ahora cada mejora se ha hecho en su rama y se ha fusionado en `main` al te
 
 ## 1. Estado actual (verificado el 2026-12-22)
 
-- La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y 42 tests.
-- Versiones: `metrics.METRICS_VERSION = 9`, `scoring.METHOD_VERSION = 7`.
-- Último escaneo (`data/last_scan.json`, S&P 500, 503 empresas, 0 errores, 2026-12-22 11:40):
+- La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y 44 tests.
+- Versiones: `metrics.METRICS_VERSION = 10`, `scoring.METHOD_VERSION = 7`.
+- Último escaneo (`data/last_scan.json`, S&P 500, 503 empresas, 0 errores, 2026-12-22 11:56):
 
   | Excelente | Interesante | Observar | Poco atractivo | Descartar | Too hard |
   |---|---|---|---|---|---|
@@ -232,6 +232,9 @@ Salen en la ficha y en el memo; `scoring.py` no los conoce. `status = None` = no
   Si retuvo < 25 % no mide nada. Un hueco en los dividendos es s/d; si no consta ninguno se supone 0 y se avisa.
 - **Owner earnings con mantenimiento** ≈ min(capex, amortización). No va al DCF: contaría dos veces el crecimiento.
 - **Precio de las recompras**: precio medio de 12 meses frente al rango de valor. No es el precio que pagó la empresa.
+- **Alertas contables**: cobros o inventario/ingresos (media de 2 años > 1,25 × la de los 3 anteriores, +1,5 puntos y ambos años por
+  encima de todos los anteriores); flujo operativo < 80 % del beneficio de 5 años; fondo de comercio ≥ 30 % del activo con ROIC < 8 %.
+  Solo método general y cíclicas; no constructoras (compran suelo). Cada serie usa UNA etiqueta (`metrics.SINGLE_TAG`).
 
 Umbrales a criterio, sin validar. `dividendsOther` va aparte de `dividendsPaid` a propósito: unirlos cambiaría la nota de
 utilities y REIT que usan esas etiquetas (p. ej. CMS).
@@ -535,13 +538,15 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
 19. **Emisores extranjeros (2026-12-22):** IFRS, monedas y ADR (`foreign.py`). Probado con 43 empresas; antes los us-gaap en otra
     moneda (BABA, TM) usaban la traducción de cortesía a USD y los ADR se valoraban como si fueran una acción.
 
+20. **Alertas contables informativas (2026-12-22):** 70 de 503 empresas con alguna (fondo de comercio 37, cobros 16, inventario 12, caja 12);
+    0 notas cambian. De paso, los riesgos del paso 7 vuelven a verse en su color (`.check span` lo pisaba).
+
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
 **P0 — robustez/corrección**
 
 **P1 — valor analítico**
 - [ ] Unir `dividendsOther` a `dividendsPaid` midiendo qué notas de utilities y REIT cambian.
-- [ ] Alertas contables: cobros, inventario y fondo de comercio frente a ingresos (hay que extraer los datos).
 - [ ] Límites conocidos de los métodos nuevos, por si se quiere afinar: los umbrales se fijaron con criterio y mirando
   las empresas del S&P 500, **no hay ninguna validación de que la nota prediga rentabilidad**; el ROE de las
   constructoras no recoge las pérdidas anteriores a 2008.

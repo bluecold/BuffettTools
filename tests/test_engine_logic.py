@@ -614,6 +614,36 @@ def test_adr_changes_value_per_listed_share():
     assert r["bucket"] != "excelente" and r["dataQuality"]["level"] == "baja" and r["valuation"]["pe"] is None
 
 
+def test_accounting_flags():
+    def run(change=None, kind="industrial"):
+        ys = great_company_years()
+        for y, d in ys.items():
+            d.update(receivables=d["revenue"] * 0.10, inventory=d["revenue"] * 0.08, goodwill=d["assets"] * 0.05)
+            if change:
+                change(y, d)
+        return indicators.accounting_flags(compute_metrics(ys)["years"], kind)
+    keys = lambda r: [f["key"] for f in r["flags"]]
+    assert run()["status"] == "sin alertas" and len(run()["checked"]) == 4
+    assert keys(run(lambda y, d: d.update(receivables=d["revenue"] * 0.16) if y >= 2024 else None)) == ["receivables"]
+    assert keys(run(lambda y, d: d.update(receivables=d["revenue"] * 0.16) if y == 2025 else None)) == []  # un cierre suelto
+    land = lambda y, d: d.update(inventory=d["revenue"] * 0.2) if y >= 2024 else None
+    assert keys(run(land)) == ["inventory"] and run(land, "homebuilder")["status"] is None
+    assert keys(run(lambda y, d: d.update(ocf=d["netIncome"] * 0.5))) == ["cash"]
+    assert keys(run(lambda y, d: d.update(goodwill=d["assets"] * 0.5, operatingIncome=d["revenue"] * 0.03))) == ["goodwill"]
+    assert run(kind="bank")["status"] is None
+
+
+def test_single_tag_series_do_not_mix():
+    def tag(years, val):
+        return {"units": {"USD": [{"end": f"{y}-12-31", "val": val, "form": "10-K", "fp": "FY", "filed": f"{y + 1}-02-01"} for y in years]}}
+    flow = {"units": {"USD": [{"start": f"{y}-01-01", "end": f"{y}-12-31", "val": 100, "form": "10-K", "fp": "FY",
+                               "filed": f"{y + 1}-02-01"} for y in range(2018, 2026)]}}
+    facts = {"facts": {"us-gaap": {"Revenues": flow, "AccountsReceivableNetCurrent": tag(range(2018, 2022), 10),
+                                   "ReceivablesNetCurrent": tag(range(2019, 2026), 30)}}}
+    years = extract_years(facts)
+    assert {d.get("receivables") for d in years.values()} == {None, 30.0}
+
+
 if __name__ == "__main__":
     tests = [v for k, v in list(globals().items()) if k.startswith("test_") and callable(v)]
     for t in tests:

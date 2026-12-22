@@ -332,14 +332,15 @@ function sectorBlock(r) {
 function indicatorsBlock(r) {
   const x = r.indicators;
   if (!x || !x.moatTrend) return "";
-  const { moatTrend: t, retainedDollar: d, ownerEarnings: o, buybacks: b } = x;
+  const { moatTrend: t, retainedDollar: d, ownerEarnings: o, buybacks: b, accounting: a } = x;
   const item = (title, i, detail) => `<div class="check"><b>${title}: ${i.status ? esc(i.status) : "s/d"}</b><span>${i.status && detail ? detail + " " : ""}${esc(i.note)}</span></div>`;
   return `<h3>Indicadores complementarios (no puntúan)</h3>` +
     item("Tendencia del foso (carta 2007)", t, (t.items || []).map(i => `${esc(i.label)} ${pct(i.before)} → ${pct(i.now)}`).join(" · ") + ".") +
     item("Dólar retenido (Owner’s Manual)", d, `Entre ${d.spanFrom} y ${d.spanTo} ganó ${moneyB(d.earned)} y repartió ${moneyB(d.distributed)}. Beneficio típico: ${moneyB(d.earningsFirst)} (${d.from}-${d.from + 2}) → ${moneyB(d.earningsLast)} (${d.to - 2}-${d.to}).` +
       (d.return == null ? "" : ` Cada dólar retenido añadió <b>${fmt(d.return)} $</b> de beneficio anual.`)) +
     item("Owner earnings (carta 1986)", o, `Restando toda la inversión: ${moneyB(o.strict)} (${pct(o.strictYield)} de la capitalización). Restando solo el mantenimiento estimado: <b>${moneyB(o.maintenance)}</b> (${pct(o.maintenanceYield)}).`) +
-    item("Precio de las recompras", b, `Último año: ${moneyB(b.spentLast)}. Precio medio de 12 meses: ${fmt(b.avgPrice)} $.`);
+    item("Precio de las recompras", b, `Último año: ${moneyB(b.spentLast)}. Precio medio de 12 meses: ${fmt(b.avgPrice)} $.`) +
+    (!a ? "" : item("Alertas contables", a, (a.flags || []).map(g => `<span class="risk">${esc(g.text[0].toUpperCase() + g.text.slice(1))}: ${g.before == null ? "" : pct(g.before) + " → "}${pct(g.now)} ${esc(g.unit)}${g.roic == null ? "" : ` (ROIC ${pct(g.roic)})`}.</span>`).join(" ")));
 }
 
 function valBar(r) {
