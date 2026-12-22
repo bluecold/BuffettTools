@@ -18,8 +18,8 @@
 
 - La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y tests.
 - Último escaneo (`data/last_scan.json`, preset `sp500`, 503 empresas): generado el
-  2026-12-22: 26 «excelente», 62 «interesante», 339 «observar», 45 «poco
-  atractivo», 26 «descartar», 5 «too hard»; 40 con datos incompletos (⚠). `data/interesantes.csv`
+  2026-12-22: 18 «excelente», 59 «interesante», 343 «observar», 50 «poco
+  atractivo», 28 «descartar», 5 «too hard»; 40 con datos incompletos (⚠). `data/interesantes.csv`
   es del 2026-12-12, anterior a las correcciones.
 - El escaneo anterior a las correcciones del 2026-12-22 está en `data/history/` (no
   comparable: BKNG, EOG, APA y otras encabezaban la lista por errores de datos, §11.10).
@@ -201,6 +201,22 @@ de seguridad negativo; eso debe leerse como «esperar mejor precio», no como bu
 El ROE se limita al 20 % al valorar (patrimonios reducidos por recompras), así que AXP o PGR salen
 más caras de lo que muchos dirían: es prudencia deliberada. Ninguno puede ser «excelente».
 
+### Empresas cíclicas (`kind = cyclical`, `sectors.cycle_metrics`)
+
+Energía (salvo transporte), metales, química básica, fertilizantes, automóvil, aerolíneas, constructoras,
+maquinaria pesada y agrícola, semiconductores y casinos (`CYCLICAL_SUBS`), más cruceros, memorias, ALB y
+LYB por ticker. Usan el método general con estos cambios:
+
+- **Beneficio normal** = margen mediano de 10 años × ingresos normales (media de 5 años, sin superar los
+  actuales). P/E, FCF yield y DCF toman **el menor** entre ese y el del último trienio: ni extrapolar un
+  pico ni dar por hecha la recuperación. Crecimiento del DCF ≤ 3 %.
+- Calidad, cobertura, FCF y beneficio positivos: medianas o proporciones de 10 años. Deuda frente a EBITDA de mitad de ciclo.
+- Crecimiento: entre medias de 3 años de los extremos de la ventana, no de valle a pico.
+- Consistencia: el peor margen neto sustituye a la volatilidad y al crecimiento de ingresos.
+- **Fase**: margen operativo actual / mediana > 1,25 «alta», < 0,8 «baja». En la baja no puede ser
+  «excelente»: no se distingue un valle de un deterioro permanente.
+- Con menos de 7 años de datos se usa el método general y se avisa.
+
 ### Veredicto y puertas («too hard pile»)
 
 Orden de evaluación (`bucket`):
@@ -225,7 +241,8 @@ Alertas de pérdida permanente (`risks`): deuda/EBITDA > 5, cobertura < 2, FCF p
 - **Unidades:** `normalize_shares` + contraste con beneficio/BPA del mismo año (`_fix_units`).
 - **Splits** (`detect_splits`): el mismo periodo reexpresado en un informe posterior revela el
   factor; con él se ajusta la serie antigua. Si no hay acciones agregadas se usa el BPA
-  (Alphabet). Splits posteriores al último informe: los da Yahoo (`split_factor`).
+  (Alphabet). Splits posteriores al último informe: los da Yahoo
+  (`pending_split_factor`), que también lista escisiones con factores raros (IP 1,118): esas se ignoran.
 - **Recuento vigente** (`agg.sharesLatest`): el último 10-Q/10-K; si es anterior al último
   ejercicio se descarta (Visa: 2009). Si difiere >25-30 % del anual, calidad «baja» (fusión).
 - **Calidad de datos** (`scoring.data_quality`): alta / media / baja. «Baja» = falta algo
@@ -410,6 +427,9 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
     DCF inverso y sensibilidad, historial con cambios y avisos de watchlist, comparador de 2-3 empresas,
     `iniciar.bat`, control de puerto ocupado. 27 tests.
 
+12. **Empresas cíclicas (2026-12-22):** normalización a 10 años, fase del ciclo en ficha y memo; las escisiones
+    de Yahoo dejan de contarse como splits. 31 tests.
+
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
 **P0 — robustez/corrección**
@@ -418,8 +438,9 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
   «observar») no encabece la lista de «interesantes»; o mostrar el bucket ya ordena.
 
 **P1 — valor analítico**
-- [ ] Scoring sector-relativo (energía/utilities/materiales cíclicos: márgenes
-  distintos; hoy se comparan contra los mismos umbrales industriales).
+- [ ] Constructoras (NVR, PHM, DHI…): la ventana de 10 años no incluye 2008 y varias no etiquetan el
+  resultado operativo; faltaría P/VC como contraste.
+- [ ] Umbrales propios para utilities (negocio regulado, FCF negativo por inversión).
 - [ ] P/E y FCF yield «owner» usando owner earnings por acción normalizados como
   métrica principal junto al P/E contable (caso ABBV).
 - [ ] Señales complementarias sin romper el método: dividendos y su cobertura con

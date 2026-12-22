@@ -27,18 +27,23 @@ def dcf_per_share(normalized_oe, shares, growth, discount, terminal_growth, year
     return pv / shares
 
 
-def intrinsic_range(oe_series, shares, revenue_cagr):
-    """oe_series: lista (año, owner earnings). Devuelve dict de escenarios."""
+def intrinsic_range(oe_series, shares, revenue_cagr, cycle_oe=None, max_growth=0.07):
+    """oe_series: lista (año, owner earnings). Devuelve dict de escenarios.
+
+    cycle_oe: owner earnings a mitad de ciclo. Se usa el menor de los dos: ni extrapolar un
+    pico ni dar por hecha la recuperación de un valle."""
     vals = [v for _, v in oe_series if v is not None]
     if len(vals) < 3 or not shares:
         return None
     recent = vals[-3:]
     normalized = st.median(recent)
+    if cycle_oe is not None:
+        normalized = min(normalized, cycle_oe)
     if normalized <= 0:
         return {"normalizedOE": normalized, "low": None, "base": None, "high": None,
-                "valid": False, "reason": "Owner earnings normalizados (últimos 3 años) ≤ 0"}
+                "valid": False, "reason": "Owner earnings normalizados ≤ 0"}
     g_hist = revenue_cagr if revenue_cagr is not None else 0.03
-    g_base = _clamp(g_hist, 0.0, 0.07)
+    g_base = _clamp(g_hist, 0.0, max_growth)
     scenarios = {
         "low": (_clamp(g_base * 0.5, 0.0, 0.03), 0.10, 0.020),
         "base": (g_base, 0.09, 0.025),

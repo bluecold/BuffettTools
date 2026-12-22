@@ -5,6 +5,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from . import data_sources as ds
+from .metrics import pending_split_factor
 from .prompts import build_memo
 from .scoring import score_company
 from .sectors import classify
@@ -54,6 +55,11 @@ CURATED_SUB = {"JPM": "Diversified Banks", "BAC": "Diversified Banks", "AXP": "C
                "SCHW": "Investment Banking & Brokerage", "CB": "Property & Casualty Insurance",
                "BRK-B": "Multi-Sector Holdings", "BLK": "Asset Management & Custody Banks",
                "V": "Transaction & Payment Processing Services", "MA": "Transaction & Payment Processing Services",
+               **dict.fromkeys(("XOM", "CVX", "OXY"), "Integrated Oil & Gas"),
+               **dict.fromkeys(("COP", "EOG"), "Oil & Gas Exploration & Production"),
+               "SLB": "Oil & Gas Equipment & Services", "NEM": "Gold", "FCX": "Copper",
+               "CAT": "Construction Machinery & Heavy Transportation Equipment", "DE": "Agricultural & Farm Machinery",
+               **dict.fromkeys(("NVDA", "AVGO", "TXN", "QCOM", "AMD"), "Semiconductors"),
                "AMT": "Telecom Tower REITs", "PLD": "Industrial REITs", "EQIX": "Data Center REITs"}
 
 
@@ -89,11 +95,8 @@ def _analyze_one(item: dict, tmap: dict) -> dict:
         metrics = sec["metrics"]
         # Las tuplas (año, valor) se serializan como listas al venir de caché.
         # Splits posteriores al último informe: Yahoo ya da el precio ajustado, la SEC aún no.
-        split_factor = 1.0
-        filed = (metrics["agg"].get("sharesLatest") or {}).get("filed")
-        for date, factor in (price_info or {}).get("splits") or []:
-            if filed and date > filed:
-                split_factor *= factor
+        split_factor = pending_split_factor((price_info or {}).get("splits"),
+                                            (metrics["agg"].get("sharesLatest") or {}).get("filed"))
         sic = None
         if not result["sector"]:
             sic, result["sector"] = ds.sec_sic(entry["cik"])

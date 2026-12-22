@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from buffett import data_sources as ds, engine, history, sectors
 from buffett.metrics import (compute_metrics, detect_splits, extract_years, latest_shares,
-                             merge_facts, normalize_shares)
+                             merge_facts, normalize_shares, pending_split_factor)
 from buffett.scoring import score_company, scale
 from buffett.valuation import dcf_per_share, implied_growth, intrinsic_range, sensitivity
 
@@ -208,6 +208,12 @@ def test_real_split_after_last_filing():
     assert abs(before["pe"] - after["pe"]) < 1e-6
 
 
+def test_yahoo_spinoffs_are_not_splits():
+    assert pending_split_factor([["2026-04-06", 25.0]], "2026-02-18") == 25.0
+    assert pending_split_factor([["2026-01-06", 25.0]], "2026-02-18") == 1.0
+    assert pending_split_factor([["2026-04-06", 1.054]], "2026-02-18") == 1.0
+
+
 def test_real_eog_oil_capex():
     last = real_metrics(facts("EOG"))["agg"]["latest"]
     assert last["capex"] == 6115000000.0
@@ -366,6 +372,45 @@ def test_history_changes():
             assert [s["price"] for s in history.series("AAA")] == [100.0, 80.0] and history.series("BAD") == []
         finally:
             history.DIR = original
+
+
+def cyclical_years(margins):
+    return {2026 - len(margins) + i: {
+        "revenue": 10e9, "grossProfit": 4e9, "operatingIncome": 10e9 * m, "pretaxIncome": 10e9 * m, "tax": 2e9 * m,
+        "netIncome": 8e9 * m, "ocf": 9e9 * m + 5e8, "capex": 5e8, "sbc": 1e7, "depreciation": 5e8, "assets": 12e9,
+        "equity": 8e9, "cash": 1e9, "ltDebt": 1e9, "interestExpense": 5e7, "sharesDiluted": 100e6}
+        for i, m in enumerate(margins)}
+
+
+def test_cyclical_peak_is_not_cheap():
+    peak = compute_metrics(cyclical_years([0.08, 0.10, 0.10, 0.02, 0.10, 0.12, 0.10, 0.30, 0.32, 0.30]))
+    general, cyc = (score_company(peak, 200.0, kind=k) for k in ("industrial", "cyclical"))
+    assert cyc["sectorMetrics"]["phase"] == "alta"
+    assert abs(general["valuation"]["pe"] - 200 / 24) < 1e-6  # parece barata con el beneficio del pico
+    assert abs(cyc["valuation"]["pe"] - 200 / 8) < 1e-6       # a mitad de ciclo (10 %) no lo es
+    assert cyc["subs"]["valoracion"] < general["subs"]["valoracion"]
+    assert any("Parte alta del ciclo" in x for x in cyc["risks"])
+
+
+def test_cyclical_trough_does_not_assume_recovery():
+    trough = compute_metrics(cyclical_years([0.20] * 7 + [0.05] * 3))
+    r = score_company(trough, 200.0, kind="cyclical")
+    assert r["sectorMetrics"]["phase"] == "baja"
+    assert abs(r["valuation"]["pe"] - 200 / 4) < 1e-6
+    cheap = score_company(trough, 20.0, kind="cyclical")
+    assert cheap["score"] >= 75 and cheap["bucket"] == "interesante"  # en un valle, nunca «excelente»
+    mid = score_company(compute_metrics(cyclical_years([0.2] * 10)), 100.0, kind="cyclical")
+    assert mid["bucket"] == "excelente"
+
+
+def test_cyclical_short_history_and_classification():
+    r = score_company(compute_metrics(cyclical_years([0.1] * 5)), 200.0, kind="cyclical")
+    assert r["sectorMetrics"] == {} and any("7 años" in x for x in r["dataQuality"]["minor"])
+    c = sectors.classify
+    assert c("DHI", "Consumer Discretionary", "Homebuilding") == c("X", "", "", 1311) == c("RCL", "", "Hotels") == "cyclical"
+    assert c("KMI", "Energy", "Oil & Gas Storage & Transportation") == "industrial"
+    kinds = {u["ticker"]: c(u["ticker"], u["sector"], u["subIndustry"]) for u in engine.curated_universe()}
+    assert kinds["EOG"] == kinds["CAT"] == "cyclical" and kinds["KO"] == "industrial"
 
 
 if __name__ == "__main__":

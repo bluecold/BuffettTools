@@ -3,23 +3,36 @@
 El FCF y la deuda/EBITDA no describen a un banco, una aseguradora o un REIT:
 - Banco / aseguradora: ROE, capital (patrimonio/activos), valor contable por acción y
   P/VC justificado por el ROE = (ROE − g) / (r − g).
+- Cíclica (energía, metales, automóvil, constructoras, semiconductores…): método general, pero
+  con márgenes medianos de 10 años sobre ingresos normales, no con los del último trienio.
 - REIT: FFO ≈ beneficio + amortización − plusvalías por ventas de inmuebles, y P/FFO.
 """
 from __future__ import annotations
 
 import statistics as st
 
-KIND_LABELS = {"industrial": "general", "bank": "banco / crédito / bróker",
+KIND_LABELS = {"industrial": "general", "cyclical": "cíclica (ciclo de 10 años)", "bank": "banco / crédito / bróker",
                "insurer": "aseguradora / holding", "reit": "REIT inmobiliario"}
 
 # Clasificadas por GICS como gestoras, pero con balance de aseguradora.
 KIND_OVERRIDES = {"AMP": "insurer", "APO": "insurer", "KKR": "insurer", "BRK-B": "insurer", "BRK-A": "insurer",
                   "BNY": "bank", "NTRS": "bank", "STT": "bank"}
+# Subsectores GICS cuyo beneficio depende del precio de una materia prima o del ciclo.
+CYCLICAL_SUBS = ("oil & gas exploration", "oil & gas equipment", "oil & gas refining", "integrated oil",
+                 "commodity chemicals", "fertilizers", "steel", "copper", "gold", "passenger airlines",
+                 "automobile manufacturers", "automotive parts", "homebuilding", "construction machinery",
+                 "agricultural & farm machinery", "semiconductor", "casinos")
+# Cíclicas dentro de subsectores que en conjunto no lo son: cruceros, memorias, litio, petroquímica.
+KIND_OVERRIDES |= dict.fromkeys(("RCL", "CCL", "NCLH", "WDC", "STX", "SNDK", "ALB", "LYB"), "cyclical")
+CYCLICAL_SIC = ((1000, 1499), (1531, 1531), (2911, 2911), (3310, 3399), (3510, 3537), (3559, 3559),
+                (3674, 3674), (3711, 3716), (4512, 4512))
+GENERAL = ("industrial", "cyclical")  # usan FCF, ROIC y DCF
+MIN_CYCLE_YEARS = 7
 MAX_ROE = 0.20  # un ROE superior suele deberse a patrimonio reducido por recompras
 
 
 def classify(ticker: str = "", sector: str | None = "", sub: str | None = "", sic: int | None = None) -> str:
-    """industrial | bank | insurer | reit. GICS si se conoce; si no, el código SIC de la SEC."""
+    """industrial | cyclical | bank | insurer | reit. GICS si se conoce; si no, el código SIC de la SEC."""
     if ticker in KIND_OVERRIDES:
         return KIND_OVERRIDES[ticker]
     sector, sub = (sector or "").lower(), (sub or "").lower()
@@ -33,12 +46,16 @@ def classify(ticker: str = "", sector: str | None = "", sub: str | None = "", si
         if any(k in sub for k in ("diversified banks", "regional banks", "consumer finance",
                                   "investment banking", "mortgage finance")):
             return "bank"
+        if any(k in sub for k in CYCLICAL_SUBS):
+            return "cyclical"
         return "industrial"  # pagos, bolsas, datos, gestoras, servicios inmobiliarios
     if sic:
         if 6000 <= sic <= 6211:
             return "bank"
         if 6300 <= sic < 6411:
             return "insurer"
+        if any(a <= sic <= b for a, b in CYCLICAL_SIC):
+            return "cyclical"
         return "reit" if sic == 6798 else "industrial"
     if any(k in sector for k in ("insurance", "seguro")):
         return "insurer"
@@ -62,6 +79,66 @@ def _cagr(points):
 def _window(metrics, n=6):
     rows = metrics["years"]
     return [r for r in rows if r["year"] > rows[-1]["year"] - n] if rows else []
+
+
+def _growth_between_averages(rows, field):
+    """Crecimiento anual entre la media de los 3 primeros y los 3 últimos años de la ventana:
+    evita medir de valle a pico. None si alguna media no es positiva."""
+    pts = [(r["year"], r[field]) for r in rows if r.get(field) is not None]
+    if len(pts) < MIN_CYCLE_YEARS:
+        return None
+    (y0, v0), (y1, v1) = ((st.mean(p[0] for p in g), st.mean(p[1] for p in g)) for g in (pts[:3], pts[-3:]))
+    return (v1 / v0) ** (1 / (y1 - y0)) - 1 if v0 > 0 and v1 > 0 else None
+
+
+def cycle_metrics(metrics: dict) -> dict | None:
+    """Rentabilidad y caja a mitad de ciclo. None si no hay historia suficiente."""
+    rows = _window(metrics, 10)
+    rows = [r for r in rows if r.get("revenue") and r["revenue"] > 0]
+    if len(rows) < MIN_CYCLE_YEARS or rows[-1]["year"] != metrics["agg"].get("lastYear"):
+        return None
+
+    def margin(field):
+        vals = [r[field] / r["revenue"] for r in rows if r.get(field) is not None]
+        return st.median(vals) if len(vals) >= MIN_CYCLE_YEARS else None
+
+    def median(field):
+        vals = [r[field] for r in rows if r.get(field) is not None]
+        return st.median(vals) if len(vals) >= MIN_CYCLE_YEARS else None
+
+    def positive(field):
+        vals = [r[field] for r in rows if r.get(field) is not None]
+        return sum(v > 0 for v in vals) / len(vals) if len(vals) >= MIN_CYCLE_YEARS else None
+
+    # Ingresos normales: la media de 5 años, sin superar los actuales.
+    revenue = min(st.mean(r["revenue"] for r in rows[-5:]), rows[-1]["revenue"])
+
+    def normal(field):
+        m = margin(field)
+        return m * revenue if m is not None else None
+
+    op_mid, op_now = median("operatingMargin"), rows[-1].get("operatingMargin")
+    ratio = op_now / op_mid if op_now is not None and op_mid and op_mid > 0 else None
+    ebitda = normal("ebitda")
+    debt = rows[-1].get("totalDebt")
+    return {"years": len(rows), "revenueNormal": revenue,
+            "ownerEarningsNormal": normal("ownerEarnings"), "netIncomeNormal": normal("netIncome"),
+            "fcfNormal": normal("fcf"), "operatingMarginMid": op_mid, "operatingMarginNow": op_now,
+            "phase": None if ratio is None else "alta" if ratio > 1.25 else "baja" if ratio < 0.8 else "media",
+            "worstNetMargin": min((r["netMargin"] for r in rows if r.get("netMargin") is not None), default=None),
+            # Sustituyen a los agregados de 5 años al puntuar
+            "agg": {"roicMedian5": median("roic"), "roeMedian5": median("roe"),
+                    "grossMarginMedian5": median("grossMargin"), "operatingMarginMedian5": op_mid,
+                    "fcfPositiveRatio5": positive("fcf"), "niPositiveRatio5": positive("netIncome"),
+                    "fcfConversionMedian5": median("fcfConversion"),
+                    "interestCoverageMedian5": median("interestCoverage"),
+                    "ebitdaMedian5": ebitda,
+                    "debtToEbitdaMedian5": debt / ebitda if debt is not None and ebitda and ebitda > 0 else None,
+                    "debtToEbitdaLast": None,
+                    "revenueCagr5": _growth_between_averages(rows, "revenue"),
+                    "netIncomeCagr5": _growth_between_averages(rows, "netIncome"),
+                    # Subir y bajar es lo normal en una cíclica: se mira el peor año, no la volatilidad.
+                    "revGrowthPositiveRatio5": None, "netMarginStd5": None}}
 
 
 def financial_metrics(metrics: dict, split_factor: float = 1.0) -> dict:

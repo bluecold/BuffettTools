@@ -17,7 +17,7 @@ from __future__ import annotations
 import statistics as st
 
 from .metrics import normalize_shares
-from .sectors import KIND_LABELS, classify, financial_metrics, implied_roe, reit_metrics, roe_range
+from .sectors import GENERAL, KIND_LABELS, classify, cycle_metrics, financial_metrics, implied_roe, reit_metrics, roe_range
 from .valuation import implied_growth, intrinsic_range, margin_of_safety, sensitivity
 
 
@@ -53,7 +53,7 @@ def _wavg(pairs):
 
 # Subir al cambiar pesos, umbrales o métodos: el historial avisa de que un cambio de
 # veredicto puede deberse al método y no a la empresa.
-METHOD_VERSION = 3
+METHOD_VERSION = 4
 MIN_VALUATION = 45  # por debajo, el precio ya no es «justo»: esperar
 
 
@@ -81,7 +81,9 @@ def data_quality(metrics: dict, shares, per_share_unreliable: bool, kind: str,
         critical.append("sin FFO (falta la amortización)")
     elif kind == "reit" and not special["gainsTagged"]:
         minor.append("plusvalías por ventas no etiquetadas: el FFO puede estar inflado")
-    if kind == "industrial":
+    if kind == "cyclical" and not special:
+        minor.append("menos de 7 años de datos: no se puede normalizar por el ciclo")
+    if kind in GENERAL:
         if latest.get("fcf") is None:
             critical.append("sin capex (no hay FCF ni owner earnings)" if latest.get("ocf") is not None
                             else "sin flujo de caja operativo")
@@ -107,7 +109,12 @@ def score_company(metrics: dict, price, sector: str | None = None, split_factor:
     kind = kind or classify(sector=sector)
     is_financial = kind in ("bank", "insurer")
     special = (financial_metrics(metrics, split_factor) if is_financial
-               else reit_metrics(metrics, split_factor) if kind == "reit" else {})
+               else reit_metrics(metrics, split_factor) if kind == "reit"
+               else cycle_metrics(metrics) or {} if kind == "cyclical" else {})
+    cycle = special if kind == "cyclical" else {}
+    if cycle:
+        agg = {**agg, **cycle["agg"]}  # a partir de aquí, los agregados «5» son de 10 años
+    span = "10 años" if cycle else "5 años"
 
     # ---------- Calidad / foso ----------
     roic_s = scale(agg.get("roicMedian5"), [(-0.05, 0), (0.03, 15), (0.08, 40), (0.12, 65), (0.18, 85), (0.25, 100)])
@@ -137,6 +144,9 @@ def score_company(metrics: dict, price, sector: str | None = None, split_factor:
     vol_s = scale(agg.get("netMarginStd5"), [(0.0, 100), (0.03, 80), (0.07, 55), (0.12, 30), (0.20, 10)]) \
         if agg.get("netMarginStd5") is not None else None
     consistency, _ = _wavg([(fcf_pos, 3), (conv_s, 2), (ni_pos, 2), (rev_pos, 1.5), (vol_s, 1.5)])
+    if cycle:
+        worst_s = scale(cycle["worstNetMargin"], [(-0.20, 0), (-0.05, 25), (0, 50), (0.05, 80), (0.10, 100)])
+        consistency, _ = _wavg([(fcf_pos, 3), (conv_s, 2), (ni_pos, 2), (worst_s, 2)])
     if is_financial:
         std_s = scale(special["roeStd5"], [(0, 100), (0.02, 85), (0.04, 60), (0.08, 30), (0.15, 5)])
         bv_up = scale(special["bvpsUpRatio5"], [(0, 5), (0.4, 35), (0.6, 60), (0.8, 85), (1.0, 100)])
@@ -197,16 +207,20 @@ def score_company(metrics: dict, price, sector: str | None = None, split_factor:
     elif kind == "reit":
         rng = {"valid": False, "method": "ffo", "reason": "los REIT se valoran aquí por P/FFO, no por DCF"}
     else:
-        rng = intrinsic_range([p for p in agg.get("ownerEarningsSeries") or [] if p[0] >= since], shares, agg.get("revenueCagr5"))
+        rng = intrinsic_range([p for p in agg.get("ownerEarningsSeries") or [] if p[0] >= since], shares, agg.get("revenueCagr5"),
+                              cycle.get("ownerEarningsNormal"), 0.03 if kind == "cyclical" else 0.07)
     mos_low = margin_of_safety(price, rng.get("low")) if rng and rng.get("valid") else None
     mos_base = margin_of_safety(price, rng.get("base")) if rng and rng.get("valid") else None
     per_share_unreliable = False
 
     fcf_yield = None
-    if kind == "industrial" and price and shares and agg.get("fcfSeries"):
+    if kind in GENERAL and price and shares and agg.get("fcfSeries"):
         f = [v for y, v in agg["fcfSeries"] if v is not None and y >= since]
         if f:
-            fcf_yield = ((sum(f[-3:]) / len(f[-3:])) / shares) / price
+            fcf_norm = sum(f[-3:]) / len(f[-3:])
+            if cycle.get("fcfNormal") is not None:
+                fcf_norm = min(fcf_norm, cycle["fcfNormal"])
+            fcf_yield = (fcf_norm / shares) / price
     # Guardas de cordura: clases múltiples de acciones o unidades XBRL raras
     # pueden producir métricas por acción absurdas; mejor s/d que inventar.
     if fcf_yield is not None and abs(fcf_yield) > 1.0:
@@ -224,6 +238,8 @@ def score_company(metrics: dict, price, sector: str | None = None, split_factor:
         ni_vals = [r.get("netIncome") for r in metrics["years"]
                    if r.get("netIncome") is not None and r["year"] >= since]
         ni_norm = st.median(ni_vals[-3:]) if ni_vals else None
+        if ni_norm is not None and cycle.get("netIncomeNormal") is not None:
+            ni_norm = min(ni_norm, cycle["netIncomeNormal"])
         normalized_loss = ni_norm is not None and ni_norm <= 0
         eps = (ni_norm / shares) if ni_norm else None
         pe = (price / eps) if eps and eps > 0 else None
@@ -297,16 +313,22 @@ def score_company(metrics: dict, price, sector: str | None = None, split_factor:
     if quality_info["critical"]:
         risks.append("Datos incompletos: " + "; ".join(quality_info["critical"]) + ". La puntuación es orientativa.")
     if normalized_loss:
-        risks.append("Beneficio normalizado (mediana de 3 años) negativo.")
+        risks.append("Beneficio normalizado negativo.")
+    if cycle.get("phase") == "alta":
+        risks.append(f"Parte alta del ciclo: margen operativo {cycle['operatingMarginNow'] * 100:.0f} % frente a "
+                     f"{cycle['operatingMarginMid'] * 100:.0f} % de mediana en {cycle['years']} años. El P/E con el beneficio actual engaña.")
+    elif cycle.get("phase") == "baja":
+        risks.append(f"Parte baja del ciclo: margen operativo {cycle['operatingMarginNow'] * 100:.0f} % frente a "
+                     f"{cycle['operatingMarginMid'] * 100:.0f} % de mediana. ¿Valle pasajero o deterioro permanente?")
     if dte is not None and dte > (8 if kind == "reit" else 5) and not is_financial:
-        risks.append(f"Apalancamiento alto: deuda/EBITDA ≈ {dte:.1f}× (mediana 5 años).")
+        risks.append(f"Apalancamiento alto: deuda/EBITDA ≈ {dte:.1f}× ({"a mitad de ciclo" if cycle else "mediana 5 años"}).")
     if ebitda_neg_with_debt:
         risks.append("EBITDA mediano negativo con deuda activa: apalancamiento crítico.")
     cov_med = agg.get("interestCoverageMedian5")
     if cov_med is not None and cov_med < 2 and not is_financial:
         risks.append(f"Cobertura de intereses débil ≈ {cov_med:.1f}×.")
-    if kind == "industrial" and agg.get("fcfPositiveRatio5") is not None and agg["fcfPositiveRatio5"] < 0.6:
-        risks.append("El flujo de caja libre no aparece de forma consistente en 5 años.")
+    if kind in GENERAL and agg.get("fcfPositiveRatio5") is not None and agg["fcfPositiveRatio5"] < 0.6:
+        risks.append(f"El flujo de caja libre no aparece de forma consistente en {span}.")
     if agg.get("netMarginStd5") is not None and agg["netMarginStd5"] > 0.10:
         risks.append("Beneficio volátil: desviación del margen neto elevada.")
     if is_financial:
@@ -326,8 +348,8 @@ def score_company(metrics: dict, price, sector: str | None = None, split_factor:
         too_hard.append(f"Solo {agg.get('nYears',0)} años de datos anuales fiables en la SEC.")
     if is_financial:
         too_hard.append("Financiera: se puntúa con ROE y valor contable; la calidad de los créditos o de las reservas no se ve aquí.")
-    if agg.get("roicMedian5") is not None and agg["roicMedian5"] < 0 and kind == "industrial":
-        too_hard.append("Rentabilidad sobre el capital negativa en mediana de 5 años.")
+    if agg.get("roicMedian5") is not None and agg["roicMedian5"] < 0 and kind in GENERAL:
+        too_hard.append(f"Rentabilidad sobre el capital negativa en mediana de {span}.")
     if not price:
         too_hard.append("Sin precio de mercado disponible: no se puede calcular el margen de seguridad.")
 
@@ -349,13 +371,16 @@ def score_company(metrics: dict, price, sector: str | None = None, split_factor:
     else:
         verdict, bucket = "Descartar por ahora", "descartar"
     # Métodos aproximados (sin ver créditos, reservas ni inmuebles): nunca «excelente».
-    if kind != "industrial" and bucket == "excelente":
+    if kind not in GENERAL and bucket == "excelente":
         verdict, bucket = ("Interesante (análisis financiero especial)" if is_financial
                            else "Interesante (análisis REIT especial)"), "interesante"
+    # En un valle, la mediana de 10 años aún no refleja un posible deterioro permanente.
+    if cycle.get("phase") == "baja" and bucket == "excelente":
+        verdict, bucket = "Interesante (parte baja del ciclo)", "interesante"
 
-    show_dcf = kind == "industrial" and rng and rng.get("valid")
+    show_dcf = kind in GENERAL and rng and rng.get("valid")
     return {
-        "kind": kind, "kindLabel": KIND_LABELS[kind], "sectorMetrics": special,
+        "kind": kind, "kindLabel": KIND_LABELS[kind], "sectorMetrics": {k: v for k, v in special.items() if k != "agg"},
         "score": round(total, 1) if total is not None else None,
         "subs": {k: (round(v, 1) if v is not None else None) for k, v in subs.items()},
         "moatProxy": moat, "verdict": verdict, "bucket": bucket,

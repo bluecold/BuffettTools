@@ -262,7 +262,7 @@ function checklist(r) {
       `Ingresos año ${a.lastYear}: ${moneyB((r.years || []).slice(-1)[0]?.revenue)}. Márgenes medianos 5a: bruto ${pct(a.grossMarginMedian5)}, operativo ${pct(a.operatingMarginMedian5)}, neto ${pct(a.netMarginMedian5)}. (El «por qué pagan» hay que leerlo en el 10-K.)`),
     item("3 · Foso — proxy cuantitativo (carta 2007)",
       `Foso (proxy): <b>${esc(r.moatProxy || "—")}</b>. ${r.kind === "bank" || r.kind === "insurer" ? "" : `ROIC mediano 5a ${pct(a.roicMedian5)} · `}ROE ${pct(a.roeMedian5)} · calidad/foso ${s.calidadMoat != null ? fmt(s.calidadMoat, 1) : "s/d"}/100. Rentabilidad persistente = evidencia de foso; verifica si se ensancha (precios, cuota, marca…).`),
-    item("4 · Capital, deuda sensata y owner earnings", r.kind !== "industrial"
+    item("4 · Capital, deuda sensata y owner earnings", !isGeneral(r)
       ? `Se usa el método ${esc(r.kindLabel || "")}: el FCF y la deuda/EBITDA industriales no describen este negocio. Balance ${s.balance != null ? fmt(s.balance, 1) : "s/d"}/100 (detalle arriba).`
       : `FCF positivo ${pct(a.fcfPositiveRatio5)} de los últimos 5 años · conversión FCF/beneficio ${pct(a.fcfConversionMedian5)} · margen FCF ${pct(a.fcfMarginMedian5)}. Deuda/EBITDA ${a.debtToEbitdaMedian5 != null ? fmt(a.debtToEbitdaMedian5, 1) + "×" : "s/d"} · cobertura de intereses ${a.interestCoverageMedian5 != null ? fmt(a.interestCoverageMedian5, 1) + "×" : "s/d"}.`),
     item("5 · Dirección (proxies)",
@@ -279,6 +279,7 @@ function checklist(r) {
   ].join("");
 }
 
+const isGeneral = r => r.kind === "industrial" || r.kind === "cyclical";
 function sectorBlock(r) {
   const m = r.sectorMetrics || {}, v = r.valuation || {};
   const kv = rows => `<div class="kv">${rows.map(([k, x]) => `<span>${k}</span><b>${x}</b>`).join("")}</div>`;
@@ -290,11 +291,17 @@ function sectorBlock(r) {
     ["P/FFO", fmt(v.priceToFfo, 1)], ["FFO por acción (último año)", fmt(m.ffoPerShare) + " $"],
     ["Crecimiento FFO/acción", pct(m.ffoPerShareCagr5)], ["Dividendo / FFO", pct(m.payoutFfoMedian5)],
     ["Deuda / activos", pct(m.debtToAssets)]]) + `<p class="small">FFO aproximado: beneficio + amortización − plusvalías etiquetadas (mediana de 3 años en P/FFO).</p>`;
+  const cycle = r.kind !== "cyclical" ? "" : `<h3>Ciclo</h3>` + (m.years ? kv([
+    ["Parte del ciclo", esc(m.phase || "s/d")], ["Margen operativo actual", pct(m.operatingMarginNow)],
+    [`Mediana de ${m.years} años`, pct(m.operatingMarginMid)], ["Peor margen neto", pct(m.worstNetMargin)],
+    ["Beneficio a mitad de ciclo", moneyB(m.netIncomeNormal)], ["Owner earnings a mitad de ciclo", moneyB(m.ownerEarningsNormal)]]) +
+    `<p class="small">La puntuación usa medianas de 10 años. P/E, FCF yield y DCF toman el menor entre el beneficio reciente y el de mitad de ciclo.</p>`
+    : `<p class="small">Menos de 7 años de datos: se puntúa con 5 años, sin normalizar por el ciclo.</p>`);
   const s = v.sensitivity;
-  if (!s) return "";
+  if (!s) return cycle;
   const g = v.impliedGrowth;
   const implied = g == null ? "" : `<p>El precio actual descuenta un crecimiento de los owner earnings de <b>${g > 0.399 ? "más del 40 %" : g < -0.199 ? "menos del −20 %" : pct(g)}</b> anual durante 10 años (descuento 9 %). Ingresos, últimos 5 años: ${pct(r.agg?.revenueCagr5)}. ¿Es razonable?</p>`;
-  return `<h3>¿Qué está descontando el precio?</h3>${implied}
+  return cycle + `<h3>¿Qué está descontando el precio?</h3>${implied}
     <div class="tablewrap"><table><thead><tr><th style="text-align:left">Crecimiento \\ descuento</th>${s.discount.map(d => `<th>${pct(d)}</th>`).join("")}</tr></thead>
     <tbody>${s.values.map((row, i) => `<tr><td>${pct(s.growth[i])}</td>${row.map(x => `<td class="${x >= r.price ? "pos" : ""}">${fmt(x, 0)} $</td>`).join("")}</tr>`).join("")}</tbody></table></div>
     <p class="small">Valor por acción según los supuestos; en verde, los que superan el precio (${fmt(r.price)} $). Crecimiento terminal 2,5 %.</p>`;
@@ -433,7 +440,7 @@ function openCompare() {
     ["Calidad / foso", r => r.subs?.calidadMoat, num(1), 1], ["Consistencia", r => r.subs?.consistenciaOwner, num(1), 1],
     ["Balance", r => r.subs?.balance, num(1), 1], ["Valoración", r => r.subs?.valoracion, num(1), 1],
     ["Gestión", r => r.subs?.gestion, num(1), 1], ["Crecimiento", r => r.subs?.crecimiento, num(1), 1],
-    ["ROIC 5a", r => r.kind === "industrial" ? r.agg?.roicMedian5 : null, pct, 1], ["ROE 5a", r => r.agg?.roeMedian5, pct, 1],
+    ["ROIC 5a", r => isGeneral(r) ? r.agg?.roicMedian5 : null, pct, 1], ["ROE 5a", r => r.agg?.roeMedian5, pct, 1],
     ["Margen neto 5a", r => r.agg?.netMarginMedian5, pct, 1], ["Ingresos, crec. 5a", r => r.agg?.revenueCagr5, pct, 1],
     ["Deuda/EBITDA 5a", r => r.kind === "bank" || r.kind === "insurer" ? null : r.agg?.debtToEbitdaMedian5, num(1), -1],
     ["Acciones/año", r => r.agg?.sharesCagr, pct, -1],

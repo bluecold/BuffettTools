@@ -69,7 +69,11 @@ def build_memo(r: dict) -> str:
         lines.append(f"- Método REIT: P/FFO {_num(val.get('priceToFfo'), 1)} | FFO por acción {_num(sm.get('ffoPerShare'))} "
                      f"(crecimiento {_pct(sm.get('ffoPerShareCagr5'))}) | dividendo/FFO {_pct(sm.get('payoutFfoMedian5'))} | "
                      f"deuda/activos {_pct(sm.get('debtToAssets'))} (FFO aproximado con datos XBRL)")
-    elif val.get("impliedGrowth") is not None:
+    if r.get("kind") == "cyclical" and sm:
+        lines.append(f"- Empresa cíclica: margen operativo actual {_pct(sm.get('operatingMarginNow'))} frente a mediana de "
+                     f"{sm.get('years')} años {_pct(sm.get('operatingMarginMid'))} (parte {sm.get('phase') or 's/d'} del ciclo) | peor margen neto "
+                     f"{_pct(sm.get('worstNetMargin'))}. P/E, FCF yield y DCF usan el menor entre el beneficio reciente y el de mitad de ciclo")
+    if val.get("impliedGrowth") is not None:
         lines.append(f"- DCF inverso: el precio descuenta un crecimiento de owner earnings del {_pct(val['impliedGrowth'])} anual "
                      f"durante 10 años (descuento 9 %)")
     dq = r.get("dataQuality") or {}

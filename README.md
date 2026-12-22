@@ -45,9 +45,11 @@ con tu **watchlist** en el navegador (★) y un **memo por empresa** listo para 
 - **Bancos, crédito y brókeres:** ROE, ROA, patrimonio/activos, valor contable por acción y P/VC justificado por el ROE.
 - **Aseguradoras y holdings:** igual, con margen neto en lugar de ROA.
 - **REIT:** FFO aproximado (beneficio + amortización − plusvalías), P/FFO, dividendo/FFO y deuda.
+- **Cíclicas** (energía, metales, automóvil, constructoras, semiconductores…): método general, pero con el beneficio
+  de mitad de un ciclo de 10 años, para que no parezcan baratas en el pico.
 - **Resto** (incluidos V, MA, bolsas, brókeres de seguros y gestoras): método general con DCF.
 
-Los tres primeros son aproximaciones y no pueden dar «Excelente»: los créditos, las reservas y los inmuebles no se ven en estos datos.
+Los de bancos, aseguradoras y REIT son aproximaciones y no pueden dar «Excelente»: los créditos, las reservas y los inmuebles no se ven en estos datos.
 
 **Además:** qué crecimiento descuenta el precio (DCF inverso) y tabla de sensibilidad en cada ficha, comparador de 2-3 empresas,
 y cambios respecto al escaneo anterior, con tu watchlist primero.

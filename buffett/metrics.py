@@ -123,6 +123,18 @@ def _annual_points(tag_data: dict, unit: str) -> dict[int, tuple[str, str, float
     return best
 
 
+def pending_split_factor(splits, filed: str | None) -> float:
+    """Factor de los splits de Yahoo posteriores al último informe de la SEC.
+
+    Yahoo también publica las escisiones como «splits» de factor raro (p. ej. 1,054): ajustan
+    el precio histórico, pero no cambian el número de acciones, así que se ignoran."""
+    out = 1.0
+    for date, factor in splits or []:
+        if filed and date > filed:
+            out *= _split_factor(factor) or 1.0
+    return out
+
+
 def _split_factor(ratio: float) -> float | None:
     """Reconoce un split (o contrasplit) en el cociente entre dos versiones de un mismo
     recuento. Un cociente ~1000 o ~1e6 es un cambio de unidades, no un split."""
