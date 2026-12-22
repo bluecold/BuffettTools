@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const state = {
   results: [], errors: [], sortKey: "score", sortDir: -1,
-  poller: null, resources: [], resKind: "", lastFocus: null, openTicker: null,
+  poller: null, resources: [], resKind: "", lastFocus: null, openTicker: null, compare: [], changes: null,
 };
 let watchlist = [];
 try { watchlist = JSON.parse(localStorage.getItem("buffett_watchlist") || "[]"); } catch (e) { watchlist = []; }
@@ -101,7 +101,8 @@ async function loadResult(fresh) {
   if (fresh || !$("#scanStatus").textContent.startsWith("Error:")) {
     $("#scanStatus").textContent = `Último escaneo: ${data.generatedAt || ""} · ${data.ok ?? data.results.length} empresas analizadas de ${data.total ?? "?"} (preset ${data.preset || ""}).`;
   }
-  fillSectors(); renderStats(); renderErrors(); updateSortHeaders(); applyFilters(); renderWatch();
+  state.changes = data.changes || null;
+  renderChanges(); fillSectors(); renderStats(); renderErrors(); updateSortHeaders(); applyFilters(); renderWatch();
 }
 
 async function quickAnalyze() {
@@ -261,20 +262,42 @@ function checklist(r) {
       `Ingresos año ${a.lastYear}: ${moneyB((r.years || []).slice(-1)[0]?.revenue)}. Márgenes medianos 5a: bruto ${pct(a.grossMarginMedian5)}, operativo ${pct(a.operatingMarginMedian5)}, neto ${pct(a.netMarginMedian5)}. (El «por qué pagan» hay que leerlo en el 10-K.)`),
     item("3 · Foso — proxy cuantitativo (carta 2007)",
       `Foso (proxy): <b>${esc(r.moatProxy || "—")}</b>. ROIC mediano 5a ${pct(a.roicMedian5)} · ROE ${pct(a.roeMedian5)} · calidad/foso ${s.calidadMoat != null ? fmt(s.calidadMoat, 1) : "s/d"}/100. Rentabilidad persistente = evidencia de foso; verifica si se ensancha (precios, cuota, marca…).`),
-    item("4 · Capital, deuda sensata y owner earnings",
-      `FCF positivo ${pct(a.fcfPositiveRatio5)} de los últimos 5 años · conversión FCF/beneficio ${pct(a.fcfConversionMedian5)} · margen FCF ${pct(a.fcfMarginMedian5)}. Deuda/EBITDA ${a.debtToEbitdaMedian5 != null ? fmt(a.debtToEbitdaMedian5, 1) + "×" : "s/d"} · cobertura de intereses ${a.interestCoverageMedian5 != null ? fmt(a.interestCoverageMedian5, 1) + "×" : "s/d"}.`),
+    item("4 · Capital, deuda sensata y owner earnings", r.kind !== "industrial"
+      ? `Se usa el método ${esc(r.kindLabel || "")}: el FCF y la deuda/EBITDA industriales no describen este negocio. Balance ${s.balance != null ? fmt(s.balance, 1) : "s/d"}/100 (detalle arriba).`
+      : `FCF positivo ${pct(a.fcfPositiveRatio5)} de los últimos 5 años · conversión FCF/beneficio ${pct(a.fcfConversionMedian5)} · margen FCF ${pct(a.fcfMarginMedian5)}. Deuda/EBITDA ${a.debtToEbitdaMedian5 != null ? fmt(a.debtToEbitdaMedian5, 1) + "×" : "s/d"} · cobertura de intereses ${a.interestCoverageMedian5 != null ? fmt(a.interestCoverageMedian5, 1) + "×" : "s/d"}.`),
     item("5 · Dirección (proxies)",
       `Retribución en acciones: ${pct(a.sbcToRevenueMedian5)} de los ingresos · evolución de acciones/año: ${pct(a.sharesCagr)} (negativo = recompras) · gestión ${s.gestion != null ? fmt(s.gestion, 1) : "s/d"}/100. La franqueza y la asignación de capital requieren leer la carta anual.`),
     item("6 · Valor intrínseco (rango) y margen de seguridad",
       v.range && v.range.valid
         ? `Rango por acción: conservador ${fmt(v.range.low)} $ · central ${fmt(v.range.base)} $ · optimista ${fmt(v.range.high)} $ frente a precio ${fmt(r.price)} $. Margen de seguridad (conservador): <b>${pct(v.marginOfSafetyLow)}</b>. P/E normalizado ${v.pe != null ? fmt(v.pe, 1) : "s/d"}, FCF yield normalizado ${pct(v.fcfYieldNorm)}.`
-        : `Sin rango DCF válido (${esc(v.range?.reason || "owner earnings insuficientes")}). P/E ${v.pe != null ? fmt(v.pe, 1) : "s/d"}.`),
+        : `Sin rango de valor (${esc(v.range?.reason || "owner earnings insuficientes")}). P/E ${v.pe != null ? fmt(v.pe, 1) : "s/d"}.`),
     item("7 · Riesgos de pérdida permanente (carta 2002)",
       r.risks && r.risks.length ? `<span class="risk">${r.risks.map(esc).join(" ")} Derivados, concentración y cambios tecnológicos no se ven en estos ratios: revisa el apartado de riesgos del 10-K.</span>`
         : "Sin alertas cuantitativas de deuda/volatilidad. Aun así, revisa riesgos del 10-K (derivados, cliente único, tecnología)."),
     item("8 · Test de los 10 años",
       `Consistencia ${s.consistenciaOwner != null ? fmt(s.consistenciaOwner, 1) : "s/d"}/100 · crecimiento de ingresos 5a ${pct(a.revenueCagr5)} · beneficio positivo ${pct(a.niPositiveRatio5)} de años. Pregunta clave: ¿serías feliz teniéndola si el mercado cerrara 5 años?`),
   ].join("");
+}
+
+function sectorBlock(r) {
+  const m = r.sectorMetrics || {}, v = r.valuation || {};
+  const kv = rows => `<div class="kv">${rows.map(([k, x]) => `<span>${k}</span><b>${x}</b>`).join("")}</div>`;
+  if (r.kind === "bank" || r.kind === "insurer") return `<h3>Método ${esc(r.kindLabel)}</h3>` + kv([
+    ["ROE común (mediana 5a)", pct(m.roeCommonMedian5)], ["Patrimonio / activos", pct(m.equityToAssets)],
+    ["Valor contable por acción", fmt(m.bookValuePerShare) + " $"], ["Crecimiento del valor contable", pct(m.bvpsCagr5)],
+    ["P/VC", fmt(v.priceToBook)], ["ROE que descuenta el precio", pct(v.impliedRoe)]]);
+  if (r.kind === "reit") return `<h3>Método REIT</h3>` + kv([
+    ["P/FFO", fmt(v.priceToFfo, 1)], ["FFO por acción (último año)", fmt(m.ffoPerShare) + " $"],
+    ["Crecimiento FFO/acción", pct(m.ffoPerShareCagr5)], ["Dividendo / FFO", pct(m.payoutFfoMedian5)],
+    ["Deuda / activos", pct(m.debtToAssets)]]) + `<p class="small">FFO aproximado: beneficio + amortización − plusvalías etiquetadas (mediana de 3 años en P/FFO).</p>`;
+  const s = v.sensitivity;
+  if (!s) return "";
+  const g = v.impliedGrowth;
+  const implied = g == null ? "" : `<p>El precio actual descuenta un crecimiento de los owner earnings de <b>${g > 0.399 ? "más del 40 %" : g < -0.199 ? "menos del −20 %" : pct(g)}</b> anual durante 10 años (descuento 9 %). Ingresos, últimos 5 años: ${pct(r.agg?.revenueCagr5)}. ¿Es razonable?</p>`;
+  return `<h3>¿Qué está descontando el precio?</h3>${implied}
+    <div class="tablewrap"><table><thead><tr><th style="text-align:left">Crecimiento \\ descuento</th>${s.discount.map(d => `<th>${pct(d)}</th>`).join("")}</tr></thead>
+    <tbody>${s.values.map((row, i) => `<tr><td>${pct(s.growth[i])}</td>${row.map(x => `<td class="${x >= r.price ? "pos" : ""}">${fmt(x, 0)} $</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+    <p class="small">Valor por acción según los supuestos; en verde, los que superan el precio (${fmt(r.price)} $). Crecimiento terminal 2,5 %.</p>`;
 }
 
 function valBar(r) {
@@ -285,7 +308,7 @@ function valBar(r) {
   const posNum = x => Math.max(0, Math.min(100, (x - min) / span * 100));
   const left = Math.min(posNum(rng.low), posNum(rng.high));
   const width = Math.max(2, posNum(rng.high) - posNum(rng.low));
-  return `<h3>Rango de valor intrínseco por acción (DCF de owner earnings)</h3>
+  return `<h3>Rango de valor intrínseco por acción (${rng.method === "roe_pb" ? "valor contable × P/VC justificado por el ROE" : "DCF de owner earnings"})</h3>
     <div class="valbar" role="img" aria-label="Rango de valor intrínseco de ${fmt(rng.low)} a ${fmt(rng.high)} dólares frente a precio ${fmt(r.price)} dólares">
       <div class="rng" style="left:${left.toFixed(1)}%;width:${width.toFixed(1)}%"></div>
       <div class="prc" style="left:${posNum(r.price).toFixed(1)}%"></div>
@@ -296,25 +319,24 @@ function valBar(r) {
       <span>Optimista: <b>${fmt(rng.high)} $</b></span>
       <span class="valprc">Precio: <b>${fmt(r.price)} $</b></span>
     </div>
-    <p class="small">Banda verde = conservador→optimista · línea dorada = precio actual · crecimiento usado ${pct(rng.growthUsed)}.</p>`;
+    <p class="small">Banda verde = conservador→optimista · línea dorada = precio actual · ${rng.method === "roe_pb" ? "ROE usado " + pct(rng.roeUsed) + " (máx. 20 %)" : "crecimiento usado " + pct(rng.growthUsed)}.</p>`;
 }
 
 function openDetail(ticker) {
   const r = state.results.find(x => x.ticker === ticker);
   if (!r) return;
-  state.lastFocus = document.activeElement;
   state.openTicker = ticker;
   const s = r.subs || {};
   const rows10 = (r.years || []).slice(-10).map(y =>
     `<tr><td style="text-align:left">${y.year}</td><td>${moneyB(y.revenue)}</td><td>${moneyB(y.netIncome)}</td><td>${moneyB(y.fcf)}</td><td>${moneyB(y.ownerEarnings)}</td><td>${pct(y.roic)}</td><td>${pct(y.netMargin)}</td></tr>`).join("");
   const secId = r.cik || r.ticker;
-  const drawer = $("#drawer");
-  drawer.innerHTML = `
+  showDrawer(`
     <button class="ghost" id="btnClose">✕ Cerrar</button>
     <h2>${esc(r.ticker)} <span style="color:var(--muted);font-size:1rem">${esc(r.name)}</span></h2>
     <p><span class="chip ${esc(r.bucket || "")}">${esc(r.verdict || "")}</span>
        <span class="score ${scoreCls(r.score)}">${fmtScore(r.score)}/100</span>
-       <button class="secondary" id="btnStarDetail">${watchlist.includes(r.ticker) ? "★ Siguiendo" : "☆ Seguir activo"}</button></p>
+       <button class="secondary" id="btnStarDetail">${watchlist.includes(r.ticker) ? "★ Siguiendo" : "☆ Seguir activo"}</button>
+       <button class="secondary" id="btnCmpDetail"></button></p>
     <div class="kv">
       <span>Sector</span><b>${esc(r.sector || "s/d")}</b>
       <span>Precio</span><b>${fmt(r.price)} ${esc(r.currency || "USD")}</b>
@@ -329,22 +351,27 @@ function openDetail(ticker) {
     ${subBar("Balance", s.balance)}${subBar("Valoración", s.valoracion)}
     ${subBar("Gestión (proxies)", s.gestion)}${subBar("Crecimiento", s.crecimiento)}
     ${valBar(r)}
+    ${sectorBlock(r)}
     <h3>Checklist Buffett (8 pasos)</h3>
     ${checklist(r)}
     <h3>Serie anual (10-K, USD)</h3>
     <div class="tablewrap"><table><thead><tr><th style="text-align:left">Año</th><th>Ingresos</th><th>Beneficio</th><th>FCF</th><th>Owner earn.</th><th>ROIC</th><th>Margen neto</th></tr></thead>
     <tbody>${rows10}</tbody></table></div>
+    <h3>Evolución en tus escaneos</h3>
+    <div id="histBox" class="small">Cargando…</div>
     <h3>Memo listo para tu IA (master prompt de hft.md + datos reales)</h3>
     <textarea id="memoText" rows="16" readonly>${esc(r.memoPrompt || "")}</textarea>
     <p><button id="btnMemo" class="secondary">⧉ Copiar memo</button>
     <a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(secId)}&type=10-K" target="_blank" rel="noopener">Leer sus 10-K en la SEC ↗</a></p>
-    <p class="small">Label Buffett: «${esc(r.verdict || "")}». Esto no es una recomendación de compra/venta.</p>`;
-  drawer.classList.add("open");
-  drawer.setAttribute("aria-hidden", "false");
-  $("#scrim").classList.add("open");
-  document.body.style.overflow = "hidden";
-  $("#btnClose").onclick = closeDetail;
-  $("#btnClose").focus();
+    <p class="small">Label Buffett: «${esc(r.verdict || "")}». Esto no es una recomendación de compra/venta.</p>`);
+  loadHistory(ticker);
+  const cmpBtn = $("#btnCmpDetail");
+  const cmpText = () => {
+    cmpBtn.textContent = state.compare.includes(ticker) ? "⇄ Quitar de comparar" : "⇄ Comparar";
+    cmpBtn.disabled = !state.compare.includes(ticker) && state.compare.length >= 3;
+  };
+  cmpBtn.onclick = () => { toggleCompare(ticker); cmpText(); };
+  cmpText();
   $("#btnStarDetail").onclick = () => {
     toggleWatch(r.ticker);
     $("#btnStarDetail").textContent = watchlist.includes(r.ticker) ? "★ Siguiendo" : "☆ Seguir activo";
@@ -358,6 +385,20 @@ function openDetail(ticker) {
   };
 }
 
+function showDrawer(html, wide = false) {
+  const drawer = $("#drawer");
+  if (!drawer.classList.contains("open")) state.lastFocus = document.activeElement;
+  drawer.innerHTML = html;
+  drawer.scrollTop = 0;
+  drawer.classList.toggle("wide", wide);
+  drawer.classList.add("open");
+  drawer.setAttribute("aria-hidden", "false");
+  $("#scrim").classList.add("open");
+  document.body.style.overflow = "hidden";
+  $("#btnClose").onclick = closeDetail;
+  $("#btnClose").focus();
+}
+
 function closeDetail() {
   const drawer = $("#drawer");
   if (!drawer.classList.contains("open")) return;
@@ -369,10 +410,86 @@ function closeDetail() {
   if (state.lastFocus && typeof state.lastFocus.focus === "function") state.lastFocus.focus();
 }
 
+/* ---------- comparador ---------- */
+function toggleCompare(t) {
+  if (state.compare.includes(t)) state.compare = state.compare.filter(x => x !== t);
+  else if (state.compare.length < 3) state.compare.push(t);
+  renderCompareBar();
+}
+function renderCompareBar() {
+  $("#compareBar").style.display = state.compare.length ? "flex" : "none";
+  $("#compareNames").textContent = state.compare.join(" · ") + (state.compare.length < 2 ? " (elige otra)" : "");
+  $("#btnCompare").disabled = state.compare.length < 2;
+}
+function openCompare() {
+  const rs = state.compare.map(t => state.results.find(x => x.ticker === t)).filter(Boolean);
+  if (rs.length < 2) return;
+  const num = d => x => fmt(x, d);
+  // [etiqueta, valor, formato, mejor: 1 = mayor, -1 = menor, 0 = sin comparar]
+  const lines = [
+    ["Veredicto", r => r.verdict, x => x, 0], ["Método", r => r.kindLabel, x => x, 0],
+    ["Calidad de datos", r => r.dataQuality?.level, x => x, 0],
+    ["Precio", r => r.price, num(2), 0], ["Score", r => r.score, num(1), 1],
+    ["Calidad / foso", r => r.subs?.calidadMoat, num(1), 1], ["Consistencia", r => r.subs?.consistenciaOwner, num(1), 1],
+    ["Balance", r => r.subs?.balance, num(1), 1], ["Valoración", r => r.subs?.valoracion, num(1), 1],
+    ["Gestión", r => r.subs?.gestion, num(1), 1], ["Crecimiento", r => r.subs?.crecimiento, num(1), 1],
+    ["ROIC 5a", r => r.kind === "industrial" ? r.agg?.roicMedian5 : null, pct, 1], ["ROE 5a", r => r.agg?.roeMedian5, pct, 1],
+    ["Margen neto 5a", r => r.agg?.netMarginMedian5, pct, 1], ["Ingresos, crec. 5a", r => r.agg?.revenueCagr5, pct, 1],
+    ["Deuda/EBITDA 5a", r => r.kind === "bank" || r.kind === "insurer" ? null : r.agg?.debtToEbitdaMedian5, num(1), -1],
+    ["Acciones/año", r => r.agg?.sharesCagr, pct, -1],
+    ["P/E", r => r.valuation?.pe, num(1), -1], ["FCF yield", r => r.valuation?.fcfYieldNorm, pct, 1],
+    ["P/VC", r => r.valuation?.priceToBook, num(2), -1], ["P/FFO", r => r.valuation?.priceToFfo, num(1), -1],
+    ["Margen de seguridad", r => r.valuation?.marginOfSafetyLow, pct, 1],
+    ["Crecimiento descontado", r => r.valuation?.impliedGrowth, pct, -1],
+  ];
+  const body = lines.map(([label, get, f, dir]) => {
+    const vals = rs.map(get), nums = vals.filter(x => typeof x === "number");
+    if (vals.every(x => x == null)) return "";
+    const best = dir && nums.length > 1 && new Set(nums).size > 1 ? (dir > 0 ? Math.max(...nums) : Math.min(...nums)) : null;
+    return `<tr><td style="text-align:left">${label}</td>${vals.map(x =>
+      `<td class="${best != null && x === best ? "best" : ""}">${x == null ? "—" : esc(f(x))}</td>`).join("")}</tr>`;
+  }).join("");
+  const mixed = new Set(rs.map(r => r.kind)).size > 1;
+  showDrawer(`<button class="ghost" id="btnClose">✕ Cerrar</button><h2>Comparación</h2>
+    ${mixed ? `<p class="warnbox">Estas empresas usan métodos distintos: los scores no son directamente comparables.</p>` : ""}
+    <div class="tablewrap"><table><thead><tr><th></th>${rs.map(r => `<th>${esc(r.ticker)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>
+    <p class="small">En verde, el mejor valor de cada fila. No es una recomendación de compra/venta.</p>`, true);
+}
+
+/* ---------- cambios entre escaneos ---------- */
+const REASONS = {
+  veredicto: c => `${esc(c.from.verdict)} → <b>${esc(c.to.verdict)}</b>`,
+  margen_positivo: c => `<b>margen de seguridad positivo</b> (${pct(c.from.mos)} → ${pct(c.to.mos)})`,
+  margen_negativo: c => `pierde el margen de seguridad (${pct(c.from.mos)} → ${pct(c.to.mos)})`,
+  caida_precio: c => `precio ${pct(c.to.price / c.from.price - 1)}`,
+};
+function renderChanges() {
+  const ch = state.changes, panel = $("#changesPanel");
+  panel.style.display = ch && ch.compared ? "block" : "none";
+  if (!ch || !ch.compared) return;
+  const line = c => `<div class="change ${watchlist.includes(c.ticker) ? "watched" : ""}">
+    <a href="#" data-open="${esc(c.ticker)}"><b>${esc(c.ticker)}</b></a> ${esc(c.name || "")} — ${c.reasons.map(k => REASONS[k](c)).join(" · ")}
+    <span class="small">score ${fmtScore(c.from.score)} → ${fmtScore(c.to.score)} · desde ${esc(c.since.slice(0, 10))}</span></div>`;
+  const mine = ch.items.filter(c => watchlist.includes(c.ticker)), rest = ch.items.filter(c => !watchlist.includes(c.ticker));
+  $("#changesBody").innerHTML =
+    (ch.methodChanged ? `<p class="warnbox">El método de puntuación cambió entre ambos escaneos: parte de los cambios se debe al método, no a las empresas.</p>` : "") +
+    (mine.length ? `<h3>★ En tu lista de seguimiento</h3>${mine.map(line).join("")}` : `<p class="small">Sin novedades en tu lista de seguimiento.</p>`) +
+    (rest.length ? `<details><summary>Otras empresas (${rest.length})</summary>${rest.map(line).join("")}</details>` : "");
+}
+async function loadHistory(ticker) {
+  const d = await fetch("/api/history/" + encodeURIComponent(ticker)).then(x => x.json()).catch(() => null);
+  const box = $("#histBox");
+  if (!box || state.openTicker !== ticker) return;
+  const s = d?.series || [];
+  box.innerHTML = s.length ? `<div class="tablewrap"><table><thead><tr><th style="text-align:left">Escaneo</th><th style="text-align:left">Veredicto</th><th>Score</th><th>Precio</th><th>Margen seg.</th></tr></thead><tbody>${s.slice(-12).reverse().map(h =>
+    `<tr><td>${esc(h.date.slice(0, 10))}</td><td>${esc(h.verdict)}</td><td>${fmtScore(h.score)}</td><td>${fmt(h.price)}</td><td>${pct(h.mos)}</td></tr>`).join("")}</tbody></table></div>`
+    : `<p class="small">Aún no hay escaneos guardados de esta empresa.</p>`;
+}
+
 /* ---------- watchlist ---------- */
 function toggleWatch(t) {
   watchlist = watchlist.includes(t) ? watchlist.filter(x => x !== t) : [...watchlist, t];
-  saveWatch(); applyFilters(); renderWatch();
+  saveWatch(); applyFilters(); renderWatch(); renderChanges();
 }
 function renderWatch() {
   const box = $("#watchBody");
@@ -473,6 +590,11 @@ $("#watchBody").addEventListener("click", e => {
   const star = e.target.closest("[data-star]"); if (star) { toggleWatch(star.dataset.star); return; }
   const a = e.target.closest("[data-open]"); if (a) { e.preventDefault(); openDetail(a.dataset.open); }
 });
+$("#changesBody").addEventListener("click", e => {
+  const a = e.target.closest("[data-open]"); if (a) { e.preventDefault(); openDetail(a.dataset.open); }
+});
+$("#btnCompare").onclick = openCompare;
+$("#btnCompareClear").onclick = () => { state.compare = []; renderCompareBar(); };
 $("#scrim").onclick = closeDetail;
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeDetail(); });
 $("#btnCSV").onclick = () => {
@@ -494,7 +616,7 @@ $("#btnWatchMD").onclick = () => {
   }), "", "_Generado por Buffett Lens · herramienta educativa, no asesoramiento. Datos SEC EDGAR + Yahoo._"];
   download("activos-a-seguir.md", lines.join("\n"), "text/markdown;charset=utf-8");
 };
-$("#btnWatchClear").onclick = () => { watchlist = []; saveWatch(); applyFilters(); renderWatch(); };
+$("#btnWatchClear").onclick = () => { watchlist = []; saveWatch(); applyFilters(); renderWatch(); renderChanges(); };
 $("#resSearch").addEventListener("input", renderResources);
 
 /* ---------- init ---------- */

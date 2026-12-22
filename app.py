@@ -8,22 +8,28 @@ Endpoints:
  GET  /api/scan/status        -> progreso
  GET  /api/scan/result        -> último resultado (o de data/last_scan.json)
  GET  /api/analyze/<TICKER>   -> análisis individual
+ GET  /api/history/<TICKER>   -> evolución en los escaneos guardados
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import sys
 import threading
 import urllib.parse
+import urllib.request
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from buffett import data_sources as ds, engine
+from buffett import data_sources as ds, engine, history
 from buffett.prompts import load_resources
 
 ROOT = Path(__file__).parent
 STATIC = ROOT / "static"
 LAST_SCAN = ROOT / "data" / "last_scan.json"
+APP_ID = "buffett-lens"
 MAX_BODY = 1_048_576  # 1 MB
 
 _state = {"running": False, "done": 0, "total": 0, "current": "", "error": None, "result": None}
@@ -47,6 +53,8 @@ def _run_scan(preset, tickers, cancel_ev: threading.Event):
     try:
         result = engine.scan(preset=preset, custom_tickers=tickers, progress=prog, cancel_event=cancel_ev)
         if not result.get("cancelled"):
+            result["changes"] = history.changes(result)
+            history.save(result)
             ds._write_json(LAST_SCAN, result)
             with _lock:
                 _state.update(result=result, running=False, error=None)
@@ -90,12 +98,13 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/styles.css":
             self._file(STATIC / "styles.css", "text/css; charset=utf-8")
         elif p == "/api/health":
-            self._json({"ok": True})
+            self._json({"ok": True, "app": APP_ID})
         elif p == "/api/resources":
             self._json(load_resources())
         elif p == "/api/scan/status":
             with _lock:
-                self._json({k: _state[k] for k in ("running", "done", "total", "current", "error")})
+                status = {k: _state[k] for k in ("running", "done", "total", "current", "error")}
+            self._json(status)
         elif p == "/api/scan/result":
             with _lock:
                 res = _state.get("result")
@@ -104,6 +113,9 @@ class Handler(BaseHTTPRequestHandler):
                 with _lock:
                     res = _state.get("result")
             self._json(res or {"results": [], "note": "Aún no hay escaneo. Pulsa «Escanear»."})
+        elif p.startswith("/api/history/"):
+            ticker = urllib.parse.unquote(p[len("/api/history/"):]).strip("/ ").upper()
+            self._json({"ticker": ticker, "series": history.series(ticker)})
         elif p.startswith("/api/analyze/"):
             ticker = urllib.parse.unquote(p[len("/api/analyze/"):]).strip("/ ").upper()
             if not ticker:
@@ -153,15 +165,48 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"started": True})
 
 
+class Server(ThreadingHTTPServer):
+    # En Windows SO_REUSEADDR permite que dos servidores compartan puerto sin error y que
+    # responda el antiguo: mejor fallar al arrancar.
+    allow_reuse_address = os.name != "nt"
+
+
+def _already_running(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=2) as r:
+            return json.loads(r.read()).get("app") == APP_ID
+    except Exception:
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8000)
+    ap.add_argument("--open", action="store_true", help="abre el navegador al arrancar")
     args = ap.parse_args()
+    url = f"http://127.0.0.1:{args.port}"
+    try:
+        server = Server(("127.0.0.1", args.port), Handler)
+    except OSError as e:
+        if _already_running(args.port):
+            print(f"Buffett Lens ya está en marcha en {url}")
+            if args.open:
+                webbrowser.open(url)
+            return 0
+        print(f"No se puede usar el puerto {args.port} ({e}). Prueba con: python app.py --port {args.port + 1}")
+        return 1
     _load_last()
-    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    print(f"Buffett Lens en http://127.0.0.1:{args.port}  (Ctrl+C para parar)")
-    server.serve_forever()
+    print(f"Buffett Lens en {url}  (Ctrl+C para parar)", flush=True)
+    if args.open:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("Servidor detenido.")
+    finally:
+        server.server_close()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

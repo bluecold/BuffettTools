@@ -113,6 +113,12 @@
     </section>
   </section>
 
+  <!-- CAMBIOS -->
+  <section class="panel" id="changesPanel" style="display:none">
+    <h2>Cambios desde el escaneo anterior</h2>
+    <div id="changesBody"></div>
+  </section>
+
   <!-- WATCHLIST -->
   <section class="panel" id="watchPanel">
     <h2>3 · Mi lista de activos a seguir <span class="small">(se guarda en tu navegador)</span></h2>
@@ -144,8 +150,9 @@
     <details>
       <summary>Fuentes y límites</summary>
       <p class="small">Fundamentales: SEC EDGAR XBRL (Company Facts, formularios 10-K/20-F anuales) — sin datos inventados.
-      Precios: Yahoo Finance (1 año semanal). Universo S&P 500: Wikipedia. Las financieras (bancos/aseguradoras) se marcan como
-      «análisis especial»: sus ratios industriales no son comparables. El DCF usa owner earnings normalizados (mediana de 3 años)
+      Precios: Yahoo Finance (1 año semanal). Universo S&P 500: Wikipedia. Bancos y aseguradoras se puntúan con ROE, capital y
+      valor contable (P/VC justificado), y los REIT con FFO aproximado y P/FFO; ninguno puede ser «excelente» porque los créditos,
+      las reservas o los inmuebles no se ven en estos datos. El DCF usa owner earnings normalizados (mediana de 3 años)
       y crecimiento histórico de ingresos acotado; es deliberadamente exigente. Rentabilidades pasadas no garantizan nada.
       Para la mayoría de ahorradores, Buffett recomendó un fondo índice S&amp;P 500 de bajo coste (cartas 2013 y 2016): esta app es para quien quiere estudiar empresas.</p>
     </details>
@@ -170,6 +177,11 @@
   Datos: SEC EDGAR y Yahoo Finance. Educación, no asesoramiento de inversión.
 </footer>
 
+<div class="comparebar" id="compareBar" style="display:none">
+  <span id="compareNames"></span>
+  <button id="btnCompare">Comparar</button>
+  <button class="ghost" id="btnCompareClear">Vaciar</button>
+</div>
 <div class="scrim" id="scrim"></div>
 <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Detalle de empresa" aria-hidden="true"></aside>
 

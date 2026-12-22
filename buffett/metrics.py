@@ -43,6 +43,16 @@ CONCEPTS: dict[str, list[str]] = {
                       "CommonStockSharesOutstanding"],
     "sharesBasic": ["WeightedAverageNumberOfSharesOutstandingBasic"],
     "dividendsPaid": ["PaymentsOfDividendsCommonStock", "PaymentsOfDividends"],
+    # Financieras y REIT (sectors.py)
+    "netIncomeCommon": ["NetIncomeLossAvailableToCommonStockholdersBasic"],
+    "preferred": ["PreferredStockValue", "PreferredStockValueOutstanding",
+                  "PreferredStockIncludingAdditionalPaidInCapitalNetOfDiscount"],
+    "propertyGains": ["GainsLossesOnSalesOfInvestmentRealEstate", "GainLossOnSaleOfProperties",
+                      "GainLossOnSaleOfPropertiesNetOfApplicableIncomeTaxes", "GainLossOnSaleOfProperty",
+                      "GainLossOnDispositionOfAssets1", "GainLossOnDispositionOfAssets",
+                      "GainLossOnSaleOfPropertyPlantEquipment"],
+    "netInterestIncome": ["InterestIncomeExpenseNet"],
+    "nonInterestIncome": ["NoninterestIncome"],
     "buybacks": ["PaymentsForRepurchaseOfCommonStock", "PaymentsForRepurchaseOfEquity"],
 }
 
@@ -50,7 +60,7 @@ SHARE_FIELDS = ("sharesDiluted", "sharesBasic")
 FLOW_FIELDS = ("revenue", "netIncome", "ocf")
 
 # Subir al cambiar CONCEPTS o la extracción: invalida sola la caché data/cache/sec_*.json.
-METRICS_VERSION = 3
+METRICS_VERSION = 4
 
 
 def _period_year(end_str: str) -> int | None:
@@ -210,6 +220,10 @@ def extract_years(facts: dict) -> dict[int, dict[str, float]]:
         for y, v in _annual_series(gaap.get(tag), "USD").items():
             if v > (by_year.get(y, {}).get("revenue") or 0):
                 by_year.setdefault(y, {})["revenue"] = v
+    # Bancos: ingresos = margen de intereses + resto de ingresos.
+    for d in by_year.values():
+        if d.get("netInterestIncome") is not None and d.get("nonInterestIncome") is not None:
+            d["revenue"] = max(d.get("revenue") or 0, d["netInterestIncome"] + d["nonInterestIncome"])
     # Un ejercicio existe solo si tiene cuenta de resultados o flujo de caja. Sin esto, la
     # fecha de portada del 10-K o un balance suelto crean un «último año» vacío.
     by_year = {y: d for y, d in by_year.items() if any(k in d for k in FLOW_FIELDS)}

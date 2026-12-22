@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from . import data_sources as ds
 from .prompts import build_memo
 from .scoring import score_company
+from .sectors import classify
 
 # Universo curado: grandes compañías conocidas, diversas, para un primer
 # escaneo rápido. NO es una recomendación: el screener debe rechazar la
@@ -48,8 +49,16 @@ BERKSHIRE_STYLE = ["AAPL", "BAC", "AXP", "KO", "CVX", "OXY", "AMZN", "WMT",
                    "HEI", "GL", "DOLE", "CPRT", "POOL", "MRSH", "MCO"]
 
 
+# Subsector de las financieras e inmobiliarias curadas: decide el método de análisis.
+CURATED_SUB = {"JPM": "Diversified Banks", "BAC": "Diversified Banks", "AXP": "Consumer Finance",
+               "SCHW": "Investment Banking & Brokerage", "CB": "Property & Casualty Insurance",
+               "BRK-B": "Multi-Sector Holdings", "BLK": "Asset Management & Custody Banks",
+               "V": "Transaction & Payment Processing Services", "MA": "Transaction & Payment Processing Services",
+               "AMT": "Telecom Tower REITs", "PLD": "Industrial REITs", "EQIX": "Data Center REITs"}
+
+
 def curated_universe() -> list[dict]:
-    return [{"ticker": t, "name": t, "sector": s, "subIndustry": ""} for t, s in CURATED]
+    return [{"ticker": t, "name": t, "sector": s, "subIndustry": CURATED_SUB.get(t, "")} for t, s in CURATED]
 
 
 def berkshire_style_universe() -> list[dict]:
@@ -85,7 +94,11 @@ def _analyze_one(item: dict, tmap: dict) -> dict:
         for date, factor in (price_info or {}).get("splits") or []:
             if filed and date > filed:
                 split_factor *= factor
-        scored = score_company(metrics, price, sector=result["sector"], split_factor=split_factor)
+        sic = None
+        if not result["sector"]:
+            sic, result["sector"] = ds.sec_sic(entry["cik"])
+        kind = classify(ticker, result["sector"], result["subIndustry"], sic)
+        scored = score_company(metrics, price, sector=result["sector"], split_factor=split_factor, kind=kind)
         closes = (price_info or {}).get("closes1yWeekly") or []
         change_52w = (closes[-1] / closes[0] - 1.0) if (len(closes) >= 2 and closes[0]) else None
         result.update(

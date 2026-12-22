@@ -1,14 +1,15 @@
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from buffett import data_sources as ds, engine
+from buffett import data_sources as ds, engine, history, sectors
 from buffett.metrics import (compute_metrics, detect_splits, extract_years, latest_shares,
                              merge_facts, normalize_shares)
 from buffett.scoring import score_company, scale
-from buffett.valuation import intrinsic_range, dcf_per_share
+from buffett.valuation import dcf_per_share, implied_growth, intrinsic_range, sensitivity
 
 
 def great_company_years():
@@ -285,6 +286,86 @@ def test_cagr_uses_five_years():
 
 def test_presets_unique():
     assert len(engine.CURATED) == len({t for t, _ in engine.CURATED})
+
+
+# ---------- Métodos por sector, DCF inverso e historial ----------
+def test_classify():
+    c = sectors.classify
+    assert c("JPM", "Financials", "Diversified Banks") == "bank"
+    assert c("V", "Financials", "Transaction & Payment Processing Services") == "industrial"
+    assert c("CB", "Financials", "Property & Casualty Insurance") == "insurer"
+    assert c("BRO", "Financials", "Insurance Brokers") == "industrial"
+    assert c("PLD", "Real Estate", "Industrial REITs") == "reit"
+    assert c("CBRE", "Real Estate", "Real Estate Services") == "industrial"
+    assert c("X", "", "", 6022) == "bank" and c("X", "", "", 6798) == "reit" and c("X", "", "", 7372) == "industrial"
+    # Los presets propios deben clasificar igual que con los datos de Wikipedia
+    kinds = {u["ticker"]: c(u["ticker"], u["sector"], u["subIndustry"]) for u in engine.curated_universe()}
+    assert kinds["MA"] == kinds["BLK"] == "industrial" and kinds["AXP"] == "bank" and kinds["AMT"] == "reit"
+
+
+def bank_years():
+    return {y: {"revenue": 10e9 * 1.05 ** i, "netIncome": 1.5e9 * 1.05 ** i, "equity": 11e9 * 1.05 ** i,
+                "preferred": 1e9 * 1.05 ** i, "assets": 110e9 * 1.05 ** i, "ocf": 9e9, "capex": 1e8,
+                "sharesDiluted": 100e6} for i, y in enumerate(range(2016, 2026))}
+
+
+def test_bank_uses_book_value_not_cash_flow():
+    m = compute_metrics(bank_years())
+    r = score_company(m, 150.0, kind="bank")
+    v, s = r["valuation"], r["sectorMetrics"]
+    assert v["range"]["method"] == "roe_pb" and v["fcfYieldNorm"] is None and v["sensitivity"] is None
+    assert 0.14 < s["roeCommonMedian5"] < 0.155 and abs(s["equityToAssets"] - 0.10) < 1e-9
+    assert v["range"]["low"] < v["range"]["base"] < v["range"]["high"]
+    # El ROE implícito al precio del escenario central es el ROE usado
+    assert abs(sectors.implied_roe(v["range"]["base"], s["bookValuePerShare"]) - v["range"]["roeUsed"]) < 1e-9
+    assert score_company(m, 70.0, kind="bank")["bucket"] == "interesante"  # nunca «excelente»
+    split = score_company(m, 15.0, kind="bank", split_factor=10.0)["valuation"]
+    assert abs(split["priceToBook"] - v["priceToBook"]) < 1e-9
+
+
+def test_reit_ffo_excludes_gains():
+    yrs = {y: {"revenue": 1e9, "netIncome": 5e8, "depreciation": 3e8, "propertyGains": 2e8, "assets": 9e9, "equity": 4e9,
+               "ocf": 6e8, "sharesDiluted": 100e6, "dividendsPaid": 4e8, "pretaxIncome": 5e8, "interestExpense": 1e8,
+               "ltDebt": 3e9} for y in range(2016, 2026)}
+    r = score_company(compute_metrics(yrs), 90.0, kind="reit")
+    assert r["sectorMetrics"]["ffo"] == 6e8 and abs(r["valuation"]["priceToFfo"] - 15) < 1e-9
+    assert not r["valuation"]["range"]["valid"] and r["bucket"] != "excelente"
+    for y in yrs:
+        del yrs[y]["depreciation"]
+    r = score_company(compute_metrics(yrs), 90.0, kind="reit")
+    assert r["valuation"]["priceToFfo"] is None and r["dataQuality"]["level"] == "baja"
+
+
+def test_implied_growth_inverts_dcf():
+    price = dcf_per_share(1e9, 1e8, 0.06, 0.09, 0.025)
+    assert abs(implied_growth(price, 1e9, 1e8) - 0.06) < 1e-6
+    grid = sensitivity(1e9, 1e8)
+    assert abs(grid["values"][3][1] - dcf_per_share(1e9, 1e8, 0.07, 0.09, 0.025)) < 1e-9
+    assert implied_growth(price, -1, 1e8) is None and sensitivity(-1, 1e8) is None
+
+
+def test_history_changes():
+    def scan(date, bucket, mos, price):
+        return {"generatedAt": date, "preset": "x", "results": [
+            {"ticker": "AAA", "name": "A", "status": "ok", "score": 60, "bucket": bucket, "verdict": bucket,
+             "price": price, "valuation": {"marginOfSafetyLow": mos}}, {"ticker": "BAD", "status": "error"}]}
+    original = history.DIR
+    with tempfile.TemporaryDirectory() as d:
+        history.DIR = Path(d)
+        try:
+            first = scan("2026-01-01T10:00:00", "observar", -0.1, 100.0)
+            assert history.changes(first)["compared"] == 0
+            history.save(first)
+            (Path(d) / "snap_roto.json").write_text("{", encoding="utf-8")
+            assert history.changes(scan("2026-01-02T10:00:00", "observar", -0.1, 99.0))["items"] == []
+            second = scan("2026-02-01T10:00:00", "interesante", 0.1, 80.0)
+            ch = history.changes(second)
+            assert ch["items"][0]["reasons"] == ["veredicto", "margen_positivo", "caida_precio"]
+            assert not ch["methodChanged"]
+            history.save(second)
+            assert [s["price"] for s in history.series("AAA")] == [100.0, 80.0] and history.series("BAD") == []
+        finally:
+            history.DIR = original
 
 
 if __name__ == "__main__":

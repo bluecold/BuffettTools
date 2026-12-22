@@ -147,6 +147,22 @@ def sec_fundamentals(ticker: str, cik: int, ttl_days=7) -> dict:
     return result
 
 
+def sec_sic(cik: int) -> tuple[int | None, str]:
+    """(código SIC, descripción) de la SEC, para clasificar empresas de sector desconocido."""
+    path = CACHE / f"sic_{cik}.json"
+    if _cache_fresh(path, 180 * 86400):
+        d = _read_json(path)
+    else:
+        try:
+            raw = json.loads(_http_get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json",
+                                       {"User-Agent": SEC_UA}, throttle=_sec_throttle).decode("utf-8"))
+        except Exception:
+            return None, ""
+        d = {"sic": raw.get("sic"), "description": raw.get("sicDescription") or ""}
+        _write_json(path, d)
+    return (int(d["sic"]) if str(d.get("sic") or "").isdigit() else None), d.get("description") or ""
+
+
 # ---------------- Yahoo: precio ----------------
 def yahoo_price(ticker: str, ttl_hours=12) -> dict | None:
     sym = ticker.replace(".", "-")

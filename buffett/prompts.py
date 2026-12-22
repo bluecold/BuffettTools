@@ -48,7 +48,7 @@ def build_memo(r: dict) -> str:
     lines.append(f"- Deuda/EBITDA (mediana 5a): {_num(agg.get('debtToEbitdaMedian5'),1)}× | cobertura de intereses: {_num(agg.get('interestCoverageMedian5'),1)}×")
     lines.append(f"- Crecimiento ingresos 5a: {_pct(agg.get('revenueCagr5'))} | SBC/ingresos: {_pct(agg.get('sbcToRevenueMedian5'))} | dilución de acciones/año: {_pct(agg.get('sharesCagr'))}")
     if rng.get("valid"):
-        lines.append(f"- Rango de valor intrínseco por acción (DCF owner earnings): conservador {_num(rng.get('low'))} | "
+        lines.append(f"- Rango de valor intrínseco por acción ({'P/VC justificado por ROE' if rng.get('method') == 'roe_pb' else 'DCF owner earnings'}): conservador {_num(rng.get('low'))} | "
                      f"central {_num(rng.get('base'))} | optimista {_num(rng.get('high'))} {r.get('currency','USD')}")
         lines.append(f"- Margen de seguridad vs escenario conservador: {_pct(val.get('marginOfSafetyLow'))}")
     lines.append(f"- P/E normalizado (mediana beneficio 3a): {_num(val.get('pe'),1)} | FCF yield normalizado: {_pct(val.get('fcfYieldNorm'))}")
@@ -56,6 +56,18 @@ def build_memo(r: dict) -> str:
                  f"(calidad/foso {subs.get('calidadMoat')}, consistencia {subs.get('consistenciaOwner')}, "
                  f"balance {subs.get('balance')}, valoración {subs.get('valoracion')}, gestión {subs.get('gestion')}, crecimiento {subs.get('crecimiento')})")
     lines.append(f"- Veredicto del screener: {r.get('verdict')} | Foso (proxy): {r.get('moatProxy')}")
+    sm = r.get("sectorMetrics") or {}
+    if r.get("kind") in ("bank", "insurer"):
+        lines.append(f"- Método {r.get('kindLabel')}: ROE común mediano 5a {_pct(sm.get('roeCommonMedian5'))} | patrimonio/activos "
+                     f"{_pct(sm.get('equityToAssets'))} | P/VC {_num(val.get('priceToBook'))} | crecimiento valor contable/acción "
+                     f"{_pct(sm.get('bvpsCagr5'))} | ROE que descuenta el precio {_pct(val.get('impliedRoe'))}")
+    elif r.get("kind") == "reit":
+        lines.append(f"- Método REIT: P/FFO {_num(val.get('priceToFfo'), 1)} | FFO por acción {_num(sm.get('ffoPerShare'))} "
+                     f"(crecimiento {_pct(sm.get('ffoPerShareCagr5'))}) | dividendo/FFO {_pct(sm.get('payoutFfoMedian5'))} | "
+                     f"deuda/activos {_pct(sm.get('debtToAssets'))} (FFO aproximado con datos XBRL)")
+    elif val.get("impliedGrowth") is not None:
+        lines.append(f"- DCF inverso: el precio descuenta un crecimiento de owner earnings del {_pct(val['impliedGrowth'])} anual "
+                     f"durante 10 años (descuento 9 %)")
     dq = r.get("dataQuality") or {}
     if dq.get("critical") or dq.get("minor"):
         lines.append(f"- Calidad de los datos: {dq.get('level')} ("

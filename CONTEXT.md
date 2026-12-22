@@ -18,23 +18,22 @@
 
 - La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y tests.
 - Último escaneo (`data/last_scan.json`, preset `sp500`, 503 empresas): generado el
-  2026-12-22: 26 «excelente», 69 «interesante», 326 «observar», 48 «poco atractivo»,
-  29 «descartar», 5 «too hard»; 48 con datos incompletos (⚠). `data/interesantes.csv`
-  es del 2026-12-12, anterior a las correcciones. SYF (96,4) encabeza la tabla por el
-  problema de las financieras (§12).
+  2026-12-22: @@SCAN2@@ `data/interesantes.csv`
+  es del 2026-12-12, anterior a las correcciones.
 - El escaneo anterior a las correcciones del 2026-12-22 está en `data/history/` (no
   comparable: BKNG, EOG, APA y otras encabezaban la lista por errores de datos, §11.10).
 - Al crear este archivo el servidor quedó en segundo plano en el puerto 8000
   (`python app.py`). Puede no seguir corriendo en sesiones futuras: arranca con
   `python app.py --port 8000` y comprueba `http://127.0.0.1:8000/api/health`.
-- **Repo git** desde el 2026-12-22: `main` es el estado previo y `correcciones-datos` el
-  corregido. `data/cache/`, `data/last_scan.json` y `data/history/` no se versionan.
+- **Repo git** desde el 2026-12-22. `data/cache/`, `data/last_scan.json` y `data/history/`
+  no se versionan.
   Python 3.10+, **sin dependencias externas** (solo biblioteca estándar).
 
 ## 2. Cómo ejecutar
 
 ```powershell
-python app.py --port 8000                 # web -> http://127.0.0.1:8000
+iniciar.bat                               # doble clic: servidor + navegador (puerto opcional)
+python app.py --port 8000 [--open]        # web -> http://127.0.0.1:8000
 python -m buffett scan --preset curated --min-score 55 -o salida.csv
 python -m buffett scan --preset sp500 --json completo.json   # 1ª vez: varios minutos
 python -m buffett scan --tickers "AAPL MSFT KO CAT"
@@ -56,6 +55,8 @@ buffett/
   metrics.py              XBRL -> series anuales, ratios por año y agregados 5 años (§6)
   valuation.py            DCF de owner earnings -> rango de valor intrínseco (§6)
   scoring.py              Score Buffett por bloques, veredicto, riesgos, «too hard» (§6)
+  sectors.py              Clasificación y métodos de banco / aseguradora / REIT (§6)
+  history.py              Resúmenes de escaneos, cambios y evolución por empresa (§7)
   prompts.py              Memo por empresa (master prompt + datos) y catálogo de recursos
   resources.json          Los 127 recursos de hft.md extraídos (prompts CC0 con su texto)
   engine.py               Orquestación: universo -> paralelo SEC/precio -> score -> memo
@@ -178,6 +179,27 @@ Margen de seguridad = (valor − precio)/valor, en versión conservadora y centr
 Es **deliberadamente exigente**: con los múltiplos actuales la mayoría sale con margen
 de seguridad negativo; eso debe leerse como «esperar mejor precio», no como bug.
 
+**DCF inverso** (`implied_growth`): crecimiento a 10 años que justifica el precio con descuento del 9 %.
+**Sensibilidad** (`sensitivity`): valor por acción para 5 crecimientos × 4 descuentos. Solo método general; no puntúan.
+
+### Métodos por sector (`sectors.py`)
+
+`classify()` usa el subsector GICS (o el SIC de la SEC si el ticker es desconocido) y da el campo `kind`:
+`industrial` (incluye pagos, bolsas, brókeres de seguros y gestoras), `bank`, `insurer`, `reit`.
+`KIND_OVERRIDES` recoge gestoras con balance de aseguradora (AMP, APO, KKR) o de banco (BNY, STT, NTRS).
+
+| Bloque | Banco / aseguradora | REIT |
+|---|---|---|
+| Calidad | ROE común; ROA (banco) o margen neto (aseg.) | FFO/activos, margen FFO |
+| Consistencia | beneficio > 0, estabilidad del ROE, valor contable/acción al alza | FFO > 0, FFO/acción al alza |
+| Balance | patrimonio/activos | deuda/EBITDA, cobertura, deuda/activos (umbrales propios) |
+| Valoración | P/E y margen frente a valor contable × (ROE−g)/(r−g) | P/FFO (mediana 3 años); sin rango |
+| Gestión | SBC, dilución | dividendo/FFO, SBC |
+| Crecimiento | valor contable/acción, beneficio | FFO/acción |
+
+El ROE se limita al 20 % al valorar (patrimonios reducidos por recompras), así que AXP o PGR salen
+más caras de lo que muchos dirían: es prudencia deliberada. Ninguno puede ser «excelente».
+
 ### Veredicto y puertas («too hard pile»)
 
 Orden de evaluación (`bucket`):
@@ -192,10 +214,8 @@ Orden de evaluación (`bucket`):
 5. `poco`: ≥ 38. Resto: `descartar`.
 
 Motivos «too hard» adicionales (no siempre degradan el bucket, se muestran en ficha):
-sector financiero, ROIC mediano < 0, sin precio. **Sector financiero** (detecta
-financial/financier/banc/insurance/seguro en el sector, EN y ES): el balance industrial
-no se puntúa (`None`, peso redistribuido) porque la deuda es su materia prima; el
-veredicto «excelente» se degrada a «Interesante (análisis financiero especial)».
+sector financiero, ROIC mediano < 0, sin precio. Las financieras y los REIT que alcanzarían
+«excelente» quedan en «Interesante (análisis … especial)».
 Alertas de pérdida permanente (`risks`): deuda/EBITDA > 5, cobertura < 2, FCF positivo
 < 60 % de años, volatilidad del margen neto > 0,10, métricas por acción no fiables (§9).
 
@@ -232,7 +252,16 @@ Alertas de pérdida permanente (`risks`): deuda/EBITDA > 5, cobertura < 2, FCF p
 | `POST /api/scan/cancel` | Solicita cancelación cooperativa del escaneo en curso |
 | `GET /api/scan/status` | `{running, done, total, current, error}` (la UI hace polling cada 1,5 s) |
 | `GET /api/scan/result` | Último resultado o el de `data/last_scan.json` |
+| `GET /api/history/<TICKER>` | Evolución de la empresa en los escaneos guardados |
 | `GET /api/analyze/<TICKER>` | Análisis individual (404 si no existe en el mapa SEC) |
+
+**Historial:** cada escaneo web completo guarda `data/history/snap_<fecha>.json` (score, veredicto, precio,
+margen) y añade `changes` al resultado: cambios de veredicto, cruce del margen de seguridad y caídas de
+precio ≥ 15 % frente al último escaneo en que aparecía cada empresa. **Subir `scoring.METHOD_VERSION` al
+tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede deberse al método.
+
+**Puerto ocupado:** en Windows dos servidores podían compartir puerto y responder el antiguo; ahora
+`app.py` falla al arrancar o, si ya hay un Buffett Lens, lo indica (y `--open` abre el navegador).
 
 ### CLI (`python -m buffett …`)
 
@@ -283,26 +312,10 @@ Alertas de pérdida permanente (`risks`): deuda/EBITDA > 5, cobertura < 2, FCF p
 - **Sin capex etiquetado** (COP, CI, LLY, NEE, VLO…): usan etiquetas propias que la API de la SEC no
   expone. Se quedan sin FCF y con ⚠; se valoran solo por P/E.
 - **Fusiones recientes** (DVN, FITB, HBAN, OMC, WAT…): acciones nuevas con beneficio antiguo → ⚠.
-- **Financieras con DCF:** el flujo operativo de un banco no son owner earnings, así que su
-  margen de seguridad (p. ej. SYF) no es fiable. Pendiente (§12).
-- **ABBV:** beneficio neto deprimido 2023-2025 por cargos (LOE de Humira) → P/E
-  normalizado desorbitado (627). El bloque valoración lo penaliza vía P/E pero el
-  FCF yield/owner earnings cuentan la historia contraria. Leer con el 10-K.
-- **McDonald's:** acciones reportadas en millones (716,4) → corregido con la
-  normalización de §6. Si aparecen más casos raros, mirar primero el orden de
-  magnitud de `sharesUsed` y el EPS implícito.
-- **JPM y financieras:** el FCF de un banco puede salir negativo por volatilidad del
-  OCF (JPM: −7 %). Se muestra tal cual con la etiqueta de análisis especial; no se
-  debe comparar su FCF yield con el de una industrial.
-- **Yahoo** es una API no oficial: puede cambiar o aplicar rate-limiting sin aviso.
-  Síntoma: precios `None` en empresas válidas (el resto del análisis sigue, degradado).
-- **Wikipedia** para el universo S&P 500: si cambia la tabla, `sp500_universe()`
-  lanza error y el preset `sp500` falla (el curado no depende de Wikipedia).
-- **Consola Windows:** los caracteres españoles pueden salir con mojibake (cp1252)
-  al imprimir por terminal; los archivos se escriben siempre en UTF-8. Cosmético.
-- **Coste de la primera pasada S&P 500:** ~500 descargas `companyfacts` (algunas de
-  varios MB) a ≤9 req/s → varios minutos. Con la caché posterior son segundos.
-  No subir concurrencia SEC por encima del throttle sin medir.
+- **REIT sin plusvalías etiquetadas** (SPG, VICI, PLD…): el FFO puede salir inflado; se usa la mediana de
+  3 años y se avisa en la calidad de datos. El FFO no es el publicado por la empresa.
+- **Aseguradoras de vida** (MET, PRU, PFG): sus cuentas separadas inflan los activos y hacen que
+  patrimonio/activos parezca peor de lo que es.
 
 ## 10. Frontend (`static/`)
 
@@ -392,11 +405,13 @@ Alertas de pérdida permanente (`risks`): deuda/EBITDA > 5, cobertura < 2, FCF p
     valoración en «interesante», indicador de calidad de datos, caché versionada, preset Berkshire
     sin BYDDY (no presenta cuentas en la SEC) y con MRSH (antes MMC). 22 tests, 8 fixtures reales.
 
+11. **Métodos por sector y herramientas de análisis (2026-12-22):** `sectors.py`, V/MA con método general,
+    DCF inverso y sensibilidad, historial con cambios y avisos de watchlist, comparador de 2-3 empresas,
+    `iniciar.bat`, control de puerto ocupado. 27 tests.
+
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
 **P0 — robustez/corrección**
-- [ ] Financieras: no aplicar FCF/DCF; método propio para bancos, aseguradoras y REIT (P/VC, ROE,
-  FFO). V y MA no son bancos: tratarlas como industriales.
 - [ ] Emisores en IFRS (NU): el extractor solo lee `us-gaap`.
 - [ ] Ordenación por defecto de la tabla: quizá por bucket+score para que V (93,1
   «observar») no encabece la lista de «interesantes»; o mostrar el bucket ya ordena.
@@ -408,11 +423,6 @@ Alertas de pérdida permanente (`risks`): deuda/EBITDA > 5, cobertura < 2, FCF p
   métrica principal junto al P/E contable (caso ABBV).
 - [ ] Señales complementarias sin romper el método: dividendos y su cobertura con
   FCF, buyback yield, Piotroski/Graham como columnas informativas (no en el score).
-- [ ] Sensibilidad del DCF en la ficha (tabla precio vs escenarios) y comparación
-  de 2–3 empresas en el drawer.
-- [ ] Alertas de watchlist: avisar cuando un activo seguido cruza a margen de
-  seguridad > 0 (al re-escanear) — se puede hacer en cliente comparando el nuevo
-  `last_scan` con la watchlist guardada.
 - [ ] Verificación de la vigencia de participaciones del preset «estilo Berkshire»
   contra el último 13F antes de presentarlo (hoy es solo un universo de estudio).
 

@@ -78,6 +78,13 @@ tbody tr:hover,tbody tr:focus-visible{background:var(--panel2)}
 .check b{display:block}
 .check span{color:var(--muted);font-size:.86rem}
 .risk{color:#f0b09a}
+.comparebar{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);display:flex;gap:.7rem;align-items:center;z-index:20;
+  background:var(--panel);border:1px solid var(--accent);border-radius:12px;padding:.6rem .9rem;box-shadow:0 8px 30px #000a}
+.drawer.wide{width:min(860px,96vw)}
+.change{padding:.35rem 0;border-bottom:1px solid var(--line);font-size:.88rem}
+.change.watched{border-left:3px solid var(--accent);padding-left:.6rem}
+td.best{color:var(--accent2);font-weight:700}
+td.pos{color:#a7e8a0}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:.8rem}
 .card{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:.9rem}
 .card h4{margin:.35rem 0 .3rem}

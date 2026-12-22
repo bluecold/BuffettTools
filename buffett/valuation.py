@@ -51,6 +51,29 @@ def intrinsic_range(oe_series, shares, revenue_cagr):
     return out
 
 
+def sensitivity(normalized_oe, shares) -> dict | None:
+    """Valor por acción según crecimiento (filas) y tasa de descuento (columnas)."""
+    if not normalized_oe or normalized_oe <= 0 or not shares:
+        return None
+    growths, discounts = [0.0, 0.03, 0.05, 0.07, 0.10], [0.08, 0.09, 0.10, 0.11]
+    return {"growth": growths, "discount": discounts, "terminalGrowth": 0.025,
+            "values": [[dcf_per_share(normalized_oe, shares, g, r, 0.025) for r in discounts] for g in growths]}
+
+
+def implied_growth(price, normalized_oe, shares, discount=0.09, terminal_growth=0.025):
+    """DCF inverso: crecimiento anual a 10 años que justifica el precio (acotado a −20 % / +40 %)."""
+    if not price or not normalized_oe or normalized_oe <= 0 or not shares:
+        return None
+    lo, hi = -0.20, 0.40
+    for _ in range(50):
+        mid = (lo + hi) / 2
+        if dcf_per_share(normalized_oe, shares, mid, discount, terminal_growth) < price:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
 def margin_of_safety(price, value):
     if not price or not value or value <= 0:
         return None

@@ -40,12 +40,24 @@ El producto principal es el **listado de activos interesantes a seguir** (filtra
 con tu **watchlist** en el navegador (★) y un **memo por empresa** listo para pegar en ChatGPT/Claude/Gemini
 (master prompt de hft.md + los datos reales de esa empresa).
 
-Las financieras (bancos/aseguradoras) se tratan como «análisis especial»: su apalancamiento no se
-puntúa como el industrial (sus ratios no son comparables); la nota lo indica siempre.
+**Métodos por sector.** Los ratios industriales no describen a todos los negocios:
+
+- **Bancos, crédito y brókeres:** ROE, ROA, patrimonio/activos, valor contable por acción y P/VC justificado por el ROE.
+- **Aseguradoras y holdings:** igual, con margen neto en lugar de ROA.
+- **REIT:** FFO aproximado (beneficio + amortización − plusvalías), P/FFO, dividendo/FFO y deuda.
+- **Resto** (incluidos V, MA, bolsas, brókeres de seguros y gestoras): método general con DCF.
+
+Los tres primeros son aproximaciones y no pueden dar «Excelente»: los créditos, las reservas y los inmuebles no se ven en estos datos.
+
+**Además:** qué crecimiento descuenta el precio (DCF inverso) y tabla de sensibilidad en cada ficha, comparador de 2-3 empresas,
+y cambios respecto al escaneo anterior, con tu watchlist primero.
 
 ## Uso
 
 Requisito: Python 3.10+. Nada que instalar.
+
+**Lo más fácil en Windows:** doble clic en **`iniciar.bat`**. Arranca el servidor y abre el navegador; para detenerlo,
+cierra la ventana. Para usar otro puerto: `iniciar.bat 8080`.
 
 ```powershell
 # Interfaz web
@@ -72,6 +84,7 @@ puedes personalizarlo con la variable de entorno `BUFFETT_SEC_UA`.
 ## Estructura
 
 ```
+iniciar.bat             Arranque con doble clic (Windows)
 app.py                  Servidor web (http.server) + API JSON
 static/                 Interfaz (HTML/CSS/JS vanilla, en español)
 buffett/
@@ -79,12 +92,15 @@ buffett/
   metrics.py            XBRL -> series anuales, ratios y agregados 5 años
   valuation.py          DCF de owner earnings -> rango de valor intrínseco
   scoring.py            Score Buffett por bloques + veredicto + riesgos + «too hard»
+  sectors.py            Métodos de bancos, aseguradoras y REIT
+  history.py            Historial de escaneos y cambios
   prompts.py            Memo por empresa (master prompt + datos) y catálogo de recursos
   resources.json        Los 127 recursos de hft.md (prompts CC0 incluidos, con su texto)
   engine.py             Orquestación del escaneo (paralelo, con progreso)
   cli.py                Comandos scan / analyze / resources
 tests/test_engine_logic.py   Tests con empresas sintéticas y datos reales recortados (tests/fixtures/)
 data/cache/             Caché local (se crea sola; último escaneo en data/last_scan.json)
+data/history/           Resumen de cada escaneo hecho desde la web
 ```
 
 ## Tests
