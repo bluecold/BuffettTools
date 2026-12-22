@@ -323,6 +323,20 @@ function sectorBlock(r) {
     <p class="small">Valor por acción según los supuestos; en verde, los que superan el precio (${fmt(r.price)} $). Crecimiento terminal 2,5 %.</p>`;
 }
 
+/* Indicadores complementarios (buffett/indicators.py): informativos, no puntúan. */
+function indicatorsBlock(r) {
+  const x = r.indicators;
+  if (!x || !x.moatTrend) return "";
+  const { moatTrend: t, retainedDollar: d, ownerEarnings: o, buybacks: b } = x;
+  const item = (title, i, detail) => `<div class="check"><b>${title}: ${i.status ? esc(i.status) : "s/d"}</b><span>${i.status && detail ? detail + " " : ""}${esc(i.note)}</span></div>`;
+  return `<h3>Indicadores complementarios (no puntúan)</h3>` +
+    item("Tendencia del foso (carta 2007)", t, (t.items || []).map(i => `${esc(i.label)} ${pct(i.before)} → ${pct(i.now)}`).join(" · ") + ".") +
+    item("Dólar retenido (Owner’s Manual)", d, `Entre ${d.spanFrom} y ${d.spanTo} ganó ${moneyB(d.earned)} y repartió ${moneyB(d.distributed)}. Beneficio típico: ${moneyB(d.earningsFirst)} (${d.from}-${d.from + 2}) → ${moneyB(d.earningsLast)} (${d.to - 2}-${d.to}).` +
+      (d.return == null ? "" : ` Cada dólar retenido añadió <b>${fmt(d.return)} $</b> de beneficio anual.`)) +
+    item("Owner earnings (carta 1986)", o, `Restando toda la inversión: ${moneyB(o.strict)} (${pct(o.strictYield)} de la capitalización). Restando solo el mantenimiento estimado: <b>${moneyB(o.maintenance)}</b> (${pct(o.maintenanceYield)}).`) +
+    item("Precio de las recompras", b, `Último año: ${moneyB(b.spentLast)}. Precio medio de 12 meses: ${fmt(b.avgPrice)} $.`);
+}
+
 function valBar(r) {
   const v = r.valuation || {}, rng = v.range;
   if (!rng || !rng.valid || !r.price) return "";
@@ -375,6 +389,7 @@ function openDetail(ticker) {
     ${subBar("Gestión (proxies)", s.gestion)}${subBar("Crecimiento", s.crecimiento)}
     ${valBar(r)}
     ${sectorBlock(r)}
+    ${indicatorsBlock(r)}
     <h3>Checklist Buffett (8 pasos)</h3>
     ${checklist(r)}
     <h3>Serie anual (10-K, USD)</h3>

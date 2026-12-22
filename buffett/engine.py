@@ -5,6 +5,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from . import data_sources as ds
+from .indicators import compute as compute_indicators
 from .metrics import pending_split_factor
 from .prompts import build_memo
 from .scoring import score_company
@@ -104,6 +105,7 @@ def _analyze_one(item: dict, tmap: dict) -> dict:
         kind = classify(ticker, result["sector"], result["subIndustry"], sic)
         scored = score_company(metrics, price, sector=result["sector"], split_factor=split_factor, kind=kind)
         closes = (price_info or {}).get("closes1yWeekly") or []
+        indicators = compute_indicators(metrics, scored, price, closes)  # informativos: no puntúan
         change_52w = (closes[-1] / closes[0] - 1.0) if (len(closes) >= 2 and closes[0]) else None
         result.update(
             status="ok", price=price, currency=(price_info or {}).get("currency", "USD"),
@@ -116,6 +118,7 @@ def _analyze_one(item: dict, tmap: dict) -> dict:
             agg=_clean_agg(metrics["agg"]),
             years=metrics["years"][-10:],
             **{k: v for k, v in scored.items()},
+            indicators=indicators,
             fundamentalsAsOf=f"SEC 10-K hasta {metrics['agg'].get('lastYear')}",
             dataFetchedAt=sec.get("fetchedAt"),
         )

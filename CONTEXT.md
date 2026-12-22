@@ -17,7 +17,7 @@
 ## 0. Retomar el trabajo en 5 minutos
 
 1. `git status` y `git log --oneline | head`: todo está en `main`; remoto `origin` = https://github.com/bluecold/BuffettTools (**público**: nada privado en los commits).
-2. `python tests\test_engine_logic.py` → debe acabar en «OK todos los tests (37/37)».
+2. `python tests\test_engine_logic.py` → debe acabar en «OK todos los tests (39/39)».
 3. Lee §1 (estado), §9 (trampas de los datos), §12 (pendientes) y §13 (cómo hacer un cambio). El resto es consulta.
 4. **Lo siguiente:** emisores en IFRS (primer punto de §12).
 
@@ -27,9 +27,9 @@ Hasta ahora cada mejora se ha hecho en su rama y se ha fusionado en `main` al te
 
 ## 1. Estado actual (verificado el 2026-12-22)
 
-- La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y 37 tests.
-- Versiones: `metrics.METRICS_VERSION = 7`, `scoring.METHOD_VERSION = 7`.
-- Último escaneo (`data/last_scan.json`, S&P 500, 503 empresas, 0 errores, 2026-12-22 02:33):
+- La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y 39 tests.
+- Versiones: `metrics.METRICS_VERSION = 8`, `scoring.METHOD_VERSION = 7`.
+- Último escaneo (`data/last_scan.json`, S&P 500, 503 empresas, 0 errores, 2026-12-22 11:24):
 
   | Excelente | Interesante | Observar | Poco atractivo | Descartar | Too hard |
   |---|---|---|---|---|---|
@@ -75,6 +75,7 @@ buffett/
   valuation.py            DCF de owner earnings -> rango de valor intrínseco (§6)
   scoring.py              Score Buffett por bloques, veredicto, riesgos, «too hard» (§6)
   sectors.py              Clasificación y métodos: banco, aseguradora, REIT, utility, cíclica, constructora (§6)
+  indicators.py           Indicadores informativos que NO puntúan: foso, dólar retenido, owner earnings, recompras (§6)
   history.py              Resúmenes de escaneos, cambios y evolución por empresa (§7)
   prompts.py              Memo por empresa (master prompt + datos) y catálogo de recursos
   resources.json          Los 127 recursos de hft.md extraídos (prompts CC0 con su texto)
@@ -208,6 +209,19 @@ de seguridad negativo; eso debe leerse como «esperar mejor precio», no como bu
 
 **DCF inverso** (`implied_growth`): crecimiento a 10 años que justifica el precio con descuento del 9 %.
 **Sensibilidad** (`sensitivity`): valor por acción para 5 crecimientos × 4 descuentos. Solo método general; no puntúan.
+
+### Indicadores complementarios (`indicators.py`) — NO puntúan
+
+Salen en la ficha y en el memo; `scoring.py` no los conoce. `status = None` = no aplica o sin datos, con el motivo en `note`.
+- **Tendencia del foso** (2007): mediana de 3 años frente a los 4-7 anteriores en ROIC y márgenes (ROE en banca, seguros y
+  utilities). Hacen falta dos medidas en el mismo sentido. No se aplica a cíclicas ni REIT.
+- **Dólar retenido** (Owner's Manual): beneficio extra / beneficio no repartido, porque no hay precios de hace 10 años.
+  Si retuvo < 25 % no mide nada. Un hueco en los dividendos es s/d; si no consta ninguno se supone 0 y se avisa.
+- **Owner earnings con mantenimiento** ≈ min(capex, amortización). No va al DCF: contaría dos veces el crecimiento.
+- **Precio de las recompras**: precio medio de 12 meses frente al rango de valor. No es el precio que pagó la empresa.
+
+Umbrales a criterio, sin validar. `dividendsOther` va aparte de `dividendsPaid` a propósito: unirlos cambiaría la nota de
+utilities y REIT que usan esas etiquetas (p. ej. CMS).
 
 ### Métodos por sector (`sectors.py`)
 
@@ -501,12 +515,19 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
     análisis» en vez de «Motivos too hard» cuando la empresa no está en esa categoría. Sin ROIC anual en bancos y aseguradoras. Si la extensión de Chrome no
     responde, comprobar que Chrome está abierto y la extensión conectada; el móvil se simula con un iframe de 390 px.
 
+18. **Indicadores informativos (2026-12-22):** tras contrastar la app con hft.md (127 recursos idénticos) se añadieron cuatro
+    ideas de las cartas que faltaban. Con los mismos precios, 0 de 503 notas cambian. Foso: 132 se ensancha, 69 se estrecha,
+    146 estable, 31 mixta. Recompras: 154 por encima del valor optimista, 79 entre central y optimista, 72 por debajo del central.
+
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
 **P0 — robustez/corrección**
 - [ ] Emisores en IFRS (NU): el extractor solo lee `us-gaap`.
 
 **P1 — valor analítico**
+- [ ] Decidir si algún indicador de `indicators.py` debe puntuar (hoy la nota premia reducir acciones aunque se recompre caro).
+- [ ] Unir `dividendsOther` a `dividendsPaid` midiendo qué notas de utilities y REIT cambian.
+- [ ] Alertas contables: cobros, inventario y fondo de comercio frente a ingresos (hay que extraer los datos).
 - [ ] Límites conocidos de los métodos nuevos, por si se quiere afinar: los umbrales se fijaron con criterio y mirando
   las empresas del S&P 500, **no hay ninguna validación de que la nota prediga rentabilidad**; el ROE de las
   constructoras no recoge las pérdidas anteriores a 2008.

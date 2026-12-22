@@ -27,6 +27,26 @@ def _num(x, dec=2):
     return "s/d" if x is None else f"{x:,.{dec}f}"
 
 
+def _indicator_lines(ind: dict) -> list[str]:
+    """Indicadores informativos con dato; los que no aplican se omiten."""
+    out = []
+    t, d, o, b = (ind.get(k) or {} for k in ("moatTrend", "retainedDollar", "ownerEarnings", "buybacks"))
+    if t.get("status"):
+        out.append(f"- Tendencia del foso: {t['status']} (últimos 3 años frente a los anteriores: "
+                   + "; ".join(f"{i['label']} {_pct(i['before'])} → {_pct(i['now'])}" for i in t["items"]) + ")")
+    if d.get("return") is not None:
+        out.append(f"- Dólar retenido {d['from']}-{d['to']}: {_num(d['return'])} $ de beneficio anual extra por dólar retenido ({d['status']})")
+    elif d.get("status"):
+        out.append(f"- Dólar retenido {d['from']}-{d['to']}: {d['status']}")
+    if o.get("status"):
+        out.append(f"- Owner earnings / capitalización: {_pct(o['strictYield'])} restando toda la inversión; "
+                   f"{_pct(o['maintenanceYield'])} restando solo el mantenimiento estimado")
+    if b.get("status"):
+        out.append(f"- Recompras: precio medio de 12 meses {b['status']} estimado"
+                   + ("; las acciones no bajan, solo compensan la dilución" if b.get("offsetsDilution") else ""))
+    return out
+
+
 def build_memo(r: dict) -> str:
     agg = r.get("agg") or {}
     subs = r.get("subs") or {}
@@ -86,6 +106,7 @@ def build_memo(r: dict) -> str:
     if val.get("impliedGrowth") is not None:
         lines.append(f"- DCF inverso: el precio descuenta un crecimiento de owner earnings del {_pct(val['impliedGrowth'])} anual "
                      f"durante 10 años (descuento 9 %)")
+    lines += _indicator_lines(r.get("indicators") or {})
     dq = r.get("dataQuality") or {}
     if dq.get("critical") or dq.get("minor"):
         lines.append(f"- Calidad de los datos: {dq.get('level')} ("

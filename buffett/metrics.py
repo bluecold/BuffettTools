@@ -58,6 +58,10 @@ CONCEPTS: dict[str, list[str]] = {
                       "CommonStockSharesOutstanding"],
     "sharesBasic": ["WeightedAverageNumberOfSharesOutstandingBasic"],
     "dividendsPaid": ["PaymentsOfDividendsCommonStock", "PaymentsOfDividends"],
+    # Otras etiquetas de dividendo (JNJ, CL, PFE, BAC…). Campo aparte: solo lo usa indicators.py, porque
+    # unirlo a dividendsPaid cambiaría la nota de utilities y REIT.
+    "dividendsOther": ["PaymentsOfOrdinaryDividends", "DividendsCommonStockCash", "DividendsCommonStock",
+                       "DividendsCash", "Dividends"],
     # Financieras y REIT (sectors.py)
     "netIncomeCommon": ["NetIncomeLossAvailableToCommonStockholdersBasic"],
     "preferred": ["PreferredStockValue", "PreferredStockValueOutstanding",
@@ -75,7 +79,7 @@ SHARE_FIELDS = ("sharesDiluted", "sharesBasic")
 FLOW_FIELDS = ("revenue", "netIncome", "ocf")
 
 # Subir al cambiar CONCEPTS o la extracción: invalida sola la caché data/cache/sec_*.json.
-METRICS_VERSION = 7
+METRICS_VERSION = 8
 
 
 def _period_year(end_str: str) -> int | None:

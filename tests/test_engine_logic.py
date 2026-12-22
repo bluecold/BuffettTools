@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from buffett import data_sources as ds, engine, history, sectors
+from buffett import data_sources as ds, engine, history, indicators, sectors
 from buffett.metrics import (compute_metrics, detect_splits, extract_years, latest_shares,
                              merge_facts, normalize_shares, pending_split_factor)
 from buffett.scoring import score_company, scale
@@ -513,6 +513,48 @@ def test_hidden_debt_blocks_excellent_but_no_debt_does_not():
     assert compute_metrics(y)["years"][-1]["totalDebt"] == 350e6
     known = run(debtPartial=1e6, debtEvidence=1e12)  # hay saldo: no está oculta
     assert not known["dataQuality"]["critical"]
+
+
+def test_indicators_moat_and_retained_dollar():
+    rows = compute_metrics(great_company_years())["years"]
+    assert indicators.moat_trend(rows, "industrial")["status"] == "estable"
+    worse = great_company_years()
+    for y in (2023, 2024, 2025):
+        worse[y]["operatingIncome"] *= 0.6
+        worse[y]["grossProfit"] *= 0.8
+    rows = compute_metrics(worse)["years"]
+    assert indicators.moat_trend(rows, "industrial")["status"] == "se estrecha"
+    assert indicators.moat_trend(rows, "cyclical")["status"] is None
+    assert indicators.moat_trend(rows[-5:], "industrial")["status"] is None
+
+    def retained(**extra):
+        ys = great_company_years()
+        for i, d in enumerate(ys.values()):
+            d["netIncome"] = 100.0 + 10 * i
+            d.update({k: f(i) for k, f in extra.items()})
+        return indicators.retained_dollar(compute_metrics(ys)["years"], "industrial")
+    r = retained(dividendsPaid=lambda i: 50.0)      # gana 980 y reparte 350 en 7 años; mejora 70
+    assert abs(r["return"] - 70 / 630) < 1e-9 and r["status"] == "suficiente" and "recompras" in r["note"]
+    assert retained(dividendsOther=lambda i: 50.0)["return"] == r["return"]
+    assert retained(dividendsPaid=lambda i: 100.0 + 10 * i)["status"] == "reparte casi todo"
+    assert retained(dividendsPaid=lambda i: None if i == 5 else 50.0)["status"] is None  # un hueco no es 0
+    assert retained(dividendsPaid=lambda i: None if i < 5 else 50.0)["status"]           # empezó a pagar
+
+
+def test_indicators_owner_earnings_and_buybacks():
+    ys = great_company_years()
+    for d in ys.values():
+        d["capex"], d["buybacks"] = d["revenue"] * 0.06, d["revenue"] * 0.05
+    m = compute_metrics(ys)
+    o = indicators.maintenance_earnings(m["years"], "industrial", 1e12)
+    assert abs(o["growthShare"] - 2 / 3) < 1e-9 and o["maintenance"] > o["strict"] > 0
+    assert indicators.maintenance_earnings(m["years"], "bank", 1e12)["status"] is None
+    val = {"range": {"valid": True, "low": 50, "base": 80, "high": 100}}
+    run = lambda p, cagr=-0.02: indicators.buyback_price(m["years"], "industrial", val, [p] * 52, cagr, 1e11)
+    assert run(120)["status"] == "por encima del valor optimista" and run(60)["status"] == "por debajo del valor central"
+    assert run(60, 0.01)["offsetsDilution"] and not run(60)["offsetsDilution"]
+    # Informativos: la puntuación no los conoce
+    assert "indicators" not in score_company(m, 100.0, "Tecnología")
 
 
 if __name__ == "__main__":
