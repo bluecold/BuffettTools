@@ -41,7 +41,7 @@ th[data-sort]{cursor:pointer}
 th[data-sort]:hover{color:var(--ink)}
 th.sorted{color:var(--accent)}
 #tabla thead th{position:sticky;top:0;background:var(--panel);z-index:2}
-th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+th:first-child,td:first-child,#tabla th:nth-child(2),#tabla td:nth-child(2),#histBox td:nth-child(2){text-align:left}
 tbody tr{cursor:pointer}
 tbody tr:hover,tbody tr:focus-visible{background:var(--panel2)}
 .errbox{border:1px solid #6b3a2a;background:#261813;border-radius:10px;padding:.55rem .8rem;margin-top:.7rem}
@@ -75,7 +75,7 @@ tbody tr:hover,tbody tr:focus-visible{background:var(--panel2)}
 .vallegend b{color:var(--ink)}
 .vallegend .valprc b{color:var(--accent)}
 .check{border-left:3px solid var(--line);padding:.35rem .7rem;margin:.5rem 0;background:var(--panel2);border-radius:0 8px 8px 0}
-.check b{display:block}
+.check>b{display:block}
 .check span{color:var(--muted);font-size:.86rem}
 .risk{color:#f0b09a}
 .comparebar{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);display:flex;gap:.7rem;align-items:center;z-index:20;

@@ -41,11 +41,15 @@ def build_memo(r: dict) -> str:
     lines.append(f"- Precio: {_num(r.get('price'))} {r.get('currency','USD')}")
     lines.append(f"- Sector: {r.get('sector') or 's/d'} / {r.get('subIndustry') or 's/d'}")
     lines.append(f"- Años de datos anuales: {agg.get('nYears')} ({agg.get('firstYear')}-{agg.get('lastYear')})")
-    lines.append(f"- ROIC mediano 5 años: {_pct(agg.get('roicMedian5'))} | ROE mediano 5 años: {_pct(agg.get('roeMedian5'))}")
+    financial = r.get("kind") in ("bank", "insurer")  # ROIC, FCF y deuda/EBITDA no les aplican
+    roic = "no aplica" if financial else _pct(agg.get("roicMedian5"))
+    lines.append(f"- ROIC mediano 5 años: {roic} | ROE mediano 5 años: {_pct(agg.get('roeMedian5'))}")
     lines.append(f"- Margen bruto / operativo / neto (mediana 5a): {_pct(agg.get('grossMarginMedian5'))} / "
                  f"{_pct(agg.get('operatingMarginMedian5'))} / {_pct(agg.get('netMarginMedian5'))}")
-    lines.append(f"- FCF positivo en 5 años: {_pct(agg.get('fcfPositiveRatio5'))} | conversión FCF/beneficio: {_pct(agg.get('fcfConversionMedian5'))}")
-    lines.append(f"- Deuda/EBITDA (mediana 5a): {_num(agg.get('debtToEbitdaMedian5'),1)}× | cobertura de intereses: {_num(agg.get('interestCoverageMedian5'),1)}×")
+    if not financial:
+        lines.append(f"- FCF positivo en 5 años: {_pct(agg.get('fcfPositiveRatio5'))} | conversión FCF/beneficio: {_pct(agg.get('fcfConversionMedian5'))}")
+    if not financial:
+        lines.append(f"- Deuda/EBITDA (mediana 5a): {_num(agg.get('debtToEbitdaMedian5'),1)}× | cobertura de intereses: {_num(agg.get('interestCoverageMedian5'),1)}×")
     lines.append(f"- Crecimiento ingresos 5a: {_pct(agg.get('revenueCagr5'))} | SBC/ingresos: {_pct(agg.get('sbcToRevenueMedian5'))} | dilución de acciones/año: {_pct(agg.get('sharesCagr'))}")
     if rng.get("valid"):
         lines.append(f"- Rango de valor intrínseco por acción ({'P/VC justificado por ROE' if rng.get('method') == 'roe_pb' else 'DCF owner earnings'}): conservador {_num(rng.get('low'))} | "

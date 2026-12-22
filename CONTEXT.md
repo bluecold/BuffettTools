@@ -18,7 +18,8 @@
 
 - La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y tests.
 - Último escaneo (`data/last_scan.json`, preset `sp500`, 503 empresas): generado el
-  2026-12-22: @@SCAN2@@ `data/interesantes.csv`
+  2026-12-22: 26 «excelente», 62 «interesante», 339 «observar», 45 «poco
+  atractivo», 26 «descartar», 5 «too hard»; 40 con datos incompletos (⚠). `data/interesantes.csv`
   es del 2026-12-12, anterior a las correcciones.
 - El escaneo anterior a las correcciones del 2026-12-22 está en `data/history/` (no
   comparable: BKNG, EOG, APA y otras encabezaban la lista por errores de datos, §11.10).

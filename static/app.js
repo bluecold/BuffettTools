@@ -261,7 +261,7 @@ function checklist(r) {
     item("2 · Cómo gana dinero y clientes",
       `Ingresos año ${a.lastYear}: ${moneyB((r.years || []).slice(-1)[0]?.revenue)}. Márgenes medianos 5a: bruto ${pct(a.grossMarginMedian5)}, operativo ${pct(a.operatingMarginMedian5)}, neto ${pct(a.netMarginMedian5)}. (El «por qué pagan» hay que leerlo en el 10-K.)`),
     item("3 · Foso — proxy cuantitativo (carta 2007)",
-      `Foso (proxy): <b>${esc(r.moatProxy || "—")}</b>. ROIC mediano 5a ${pct(a.roicMedian5)} · ROE ${pct(a.roeMedian5)} · calidad/foso ${s.calidadMoat != null ? fmt(s.calidadMoat, 1) : "s/d"}/100. Rentabilidad persistente = evidencia de foso; verifica si se ensancha (precios, cuota, marca…).`),
+      `Foso (proxy): <b>${esc(r.moatProxy || "—")}</b>. ${r.kind === "bank" || r.kind === "insurer" ? "" : `ROIC mediano 5a ${pct(a.roicMedian5)} · `}ROE ${pct(a.roeMedian5)} · calidad/foso ${s.calidadMoat != null ? fmt(s.calidadMoat, 1) : "s/d"}/100. Rentabilidad persistente = evidencia de foso; verifica si se ensancha (precios, cuota, marca…).`),
     item("4 · Capital, deuda sensata y owner earnings", r.kind !== "industrial"
       ? `Se usa el método ${esc(r.kindLabel || "")}: el FCF y la deuda/EBITDA industriales no describen este negocio. Balance ${s.balance != null ? fmt(s.balance, 1) : "s/d"}/100 (detalle arriba).`
       : `FCF positivo ${pct(a.fcfPositiveRatio5)} de los últimos 5 años · conversión FCF/beneficio ${pct(a.fcfConversionMedian5)} · margen FCF ${pct(a.fcfMarginMedian5)}. Deuda/EBITDA ${a.debtToEbitdaMedian5 != null ? fmt(a.debtToEbitdaMedian5, 1) + "×" : "s/d"} · cobertura de intereses ${a.interestCoverageMedian5 != null ? fmt(a.interestCoverageMedian5, 1) + "×" : "s/d"}.`),
