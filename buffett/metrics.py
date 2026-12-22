@@ -36,6 +36,13 @@ CONCEPTS: dict[str, list[str]] = {
              "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"],
     "ltDebt": ["LongTermDebtNoncurrent", "LongTermDebt", "LongTermDebtAndCapitalLeaseObligations"],
     "stDebt": ["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent", "DebtCurrent", "ShortTermBorrowings", "ShorttermBorrowings"],
+    # Deuda total en una sola cifra: solo se usa si ltDebt/stDebt faltan o cubren una parte.
+    "debtTotal": ["DebtLongtermAndShorttermCombinedAmount", "DebtAndCapitalLeaseObligations",
+                  "DebtInstrumentCarryingAmount", "NotesPayable"],
+    # Solo una clase de deuda: mejor que nada, pero se avisa de que puede faltar otra.
+    "debtPartial": ["LongTermNotesPayable", "UnsecuredLongTermDebt", "SeniorNotes"],
+    # Constructoras: interés devengado, incluido el que se activa en el inventario.
+    "interestIncurred": ["InterestCostsIncurred", "RealEstateInventoryCapitalizedInterestCostsIncurred"],
     "interestExpense": ["InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt",
                         # último recurso: intereses pagados en caja
                         "InterestExpenseOperating", "InterestPaidNet"],
@@ -60,7 +67,7 @@ SHARE_FIELDS = ("sharesDiluted", "sharesBasic")
 FLOW_FIELDS = ("revenue", "netIncome", "ocf")
 
 # Subir al cambiar CONCEPTS o la extracción: invalida sola la caché data/cache/sec_*.json.
-METRICS_VERSION = 5
+METRICS_VERSION = 6
 
 
 def _period_year(end_str: str) -> int | None:
@@ -328,15 +335,25 @@ def compute_metrics(years: dict[int, dict[str, float]], shares_latest: dict | No
         # Nunca el beneficio neto. El margen derivado no suma los intereses (criterio prudente
         # y razonable en financieras, donde el interés es un coste operativo).
         ebit = op_income = d.get("operatingIncome")
-        if ebit is None and d.get("pretaxIncome") is not None:
-            op_income = d["pretaxIncome"]
-            ebit = op_income + abs(d.get("interestExpense") or 0)
+        pretax = d.get("pretaxIncome")
+        if pretax is None and d.get("netIncome") is not None and d.get("tax") is not None:
+            pretax = d["netIncome"] + d["tax"]  # identidad contable, salvo minoritarios
+        if ebit is None and pretax is not None:
+            op_income = pretax
+            ebit = pretax + abs(d.get("interestExpense") or 0)
             row["ebitDerived"] = True
         ni = d.get("netIncome")
         equity = d.get("equity")
         assets = d.get("assets")
         debt = (d.get("ltDebt") or 0) + (d.get("stDebt") or 0) if (
             d.get("ltDebt") is not None or d.get("stDebt") is not None) else None
+        total = d.get("debtTotal")
+        if total is not None and (debt is None or total > 1.5 * debt):
+            debt = total
+        partial = d.get("debtPartial")
+        if partial is not None and (debt is None or partial > 1.5 * debt):
+            debt = partial
+            row["debtIsPartial"] = True
         cash = d.get("cash") or 0
         ocf = d.get("ocf")
         capex = d.get("capex")
@@ -350,7 +367,7 @@ def compute_metrics(years: dict[int, dict[str, float]], shares_latest: dict | No
         row["roe"] = _safe_div(ni, equity) if (equity is not None and equity > 0) else None
         row["roa"] = _safe_div(ni, assets)
         # ROIC ≈ NOPAT / capital invertido (deuda + patrimonio − caja)
-        tax_rate = _safe_div(d.get("tax"), d.get("pretaxIncome"))
+        tax_rate = _safe_div(d.get("tax"), pretax)
         if tax_rate is None or tax_rate < 0 or tax_rate > 0.45:
             tax_rate = 0.21
         row["taxRate"] = tax_rate

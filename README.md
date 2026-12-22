@@ -48,7 +48,8 @@ con tu **watchlist** en el navegador (★) y un **memo por empresa** listo para 
   (inversión en red) no penaliza.
 - **REIT:** FFO aproximado (beneficio + amortización − plusvalías), P/FFO, dividendo/FFO y deuda.
 - **Cíclicas** (energía, metales, automóvil, constructoras, semiconductores…): método general, pero con el beneficio
-  de mitad de un ciclo de 10 años, para que no parezcan baratas en el pico.
+  de mitad de un ciclo de 10 años, para que no parezcan baratas en el pico. Las constructoras se contrastan
+  además con el valor contable y su ROE medio desde 2008.
 - **Resto** (incluidos V, MA, bolsas, brókeres de seguros y gestoras): método general con DCF.
 
 Los de bancos, aseguradoras, utilities y REIT son aproximaciones y no pueden dar «Excelente»: los créditos, las reservas, los inmuebles y el regulador no se ven en estos datos.

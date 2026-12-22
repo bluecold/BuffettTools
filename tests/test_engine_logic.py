@@ -272,7 +272,9 @@ def test_ebit_fallback_never_net_income():
     row = compute_metrics(yrs)["years"][-1]
     d = yrs[2025]
     assert abs(row["interestCoverage"] - (d["pretaxIncome"] + d["interestExpense"]) / d["interestExpense"]) < 1e-6
-    del d["pretaxIncome"]
+    del d["pretaxIncome"]  # se reconstruye como beneficio neto + impuestos
+    assert abs(compute_metrics(yrs)["years"][-1]["ebit"] - (d["netIncome"] + d["tax"] + d["interestExpense"])) < 1
+    del d["tax"]           # sin impuestos no se puede: s/d, nunca el beneficio neto
     assert compute_metrics(yrs)["years"][-1]["roic"] is None
 
 
@@ -407,7 +409,8 @@ def test_cyclical_short_history_and_classification():
     r = score_company(compute_metrics(cyclical_years([0.1] * 5)), 200.0, kind="cyclical")
     assert r["sectorMetrics"] == {} and any("7 años" in x for x in r["dataQuality"]["minor"])
     c = sectors.classify
-    assert c("DHI", "Consumer Discretionary", "Homebuilding") == c("X", "", "", 1311) == c("RCL", "", "Hotels") == "cyclical"
+    assert c("DHI", "Consumer Discretionary", "Homebuilding") == c("X", "", "", 1531) == "homebuilder"
+    assert c("X", "", "", 1311) == c("RCL", "", "Hotels") == "cyclical"
     assert c("KMI", "Energy", "Oil & Gas Storage & Transportation") == "industrial"
     kinds = {u["ticker"]: c(u["ticker"], u["sector"], u["subIndustry"]) for u in engine.curated_universe()}
     assert kinds["EOG"] == kinds["CAT"] == "cyclical" and kinds["KO"] == "industrial"
@@ -447,6 +450,47 @@ def test_missing_depreciation_is_not_zero():
     assert m["agg"]["latest"]["ebitda"] is None and m["agg"]["latest"]["ebit"] is not None
     q = score_company(m, 150.0, "Tecnología")["dataQuality"]
     assert not q["critical"] and any("amortización" in x for x in q["minor"])
+
+
+def builder_years(bust):
+    """18 años; con bust, 2008-2010 en pérdidas y patrimonio que cae."""
+    equity, out = 12e9, {}
+    for y in range(2008, 2026):
+        ni = -1.5e9 if bust and y <= 2010 else 1e9
+        equity += ni - (0.6e9 if ni > 0 else 0)
+        out[y] = {"revenue": 10e9, "netIncome": ni, "tax": 0.25e9 if ni > 0 else 0, "equity": equity, "assets": equity * 1.6,
+                  "cash": 1e9, "ltDebt": 40e6, "debtTotal": 2e9, "interestExpense": 1e6, "interestIncurred": 100e6,
+                  "ocf": 1.1e9, "capex": 0.1e9, "depreciation": 0.1e9, "sbc": 1e7, "sharesDiluted": 100e6}
+    return out
+
+
+def test_homebuilder_uses_the_2008_bust():
+    bust, calm = (score_company(compute_metrics(builder_years(b)), 100.0, kind="homebuilder") for b in (True, False))
+    m = bust["sectorMetrics"]
+    assert m["coversBust"] and m["worstRoeYear"] in (2008, 2009, 2010) and m["worstRoe"] < -0.2
+    assert m["roeLong"] < calm["sectorMetrics"]["roeLong"]
+    assert bust["subs"]["consistenciaOwner"] < calm["subs"]["consistenciaOwner"]
+    assert any("ROE cayó" in x for x in bust["risks"])
+    # Cara frente al valor contable: no puede ser «excelente» aunque el P/E sea bajo
+    recent = {y: v for y, v in builder_years(False).items() if y >= 2014}
+    r = score_company(compute_metrics(recent), 60.0, kind="homebuilder")
+    assert not r["sectorMetrics"]["coversBust"] and r["bucket"] != "excelente"
+
+
+def test_partial_debt_and_missing_pretax():
+    row = compute_metrics(builder_years(False))["years"][-1]
+    assert row["totalDebt"] == 2e9                      # 40 M$ era solo una parte
+    assert row["ebit"] == 1e9 + 0.25e9 + 1e6 and row["ebitDerived"]
+    r = score_company(compute_metrics(builder_years(False)), 100.0, kind="homebuilder")
+    assert "sin resultado operativo" not in r["dataQuality"]["critical"]
+    p = builder_years(False)
+    del p[2025]["debtTotal"]
+    p[2025]["debtPartial"] = 1.5e9
+    q = score_company(compute_metrics(p), 100.0, kind="homebuilder")["dataQuality"]
+    assert any("deuda parcial" in x for x in q["minor"])
+    y = great_company_years()
+    y[2025]["debtTotal"] = (y[2025].get("ltDebt") or 0) * 1.1  # diferencia menor: manda el desglose
+    assert compute_metrics(y)["years"][-1]["totalDebt"] == compute_metrics(great_company_years())["years"][-1]["totalDebt"]
 
 
 if __name__ == "__main__":

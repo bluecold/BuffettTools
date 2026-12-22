@@ -7,13 +7,14 @@ El FCF y la deuda/EBITDA no describen a un banco, una aseguradora o un REIT:
   con márgenes medianos de 10 años sobre ingresos normales, no con los del último trienio.
 - Utility regulada: ROE autorizado, P/E y valor contable, deuda con umbrales propios. Su FCF
   negativo es inversión que el regulador remunera, no mal negocio.
+- Constructora: como una cíclica, más el valor contable y toda la historia disponible (2008 incluido).
 - REIT: FFO ≈ beneficio + amortización − plusvalías por ventas de inmuebles, y P/FFO.
 """
 from __future__ import annotations
 
 import statistics as st
 
-KIND_LABELS = {"industrial": "general", "cyclical": "cíclica (ciclo de 10 años)", "bank": "banco / crédito / bróker",
+KIND_LABELS = {"industrial": "general", "cyclical": "cíclica (ciclo de 10 años)", "homebuilder": "constructora (ciclo largo)", "bank": "banco / crédito / bróker",
                "insurer": "aseguradora / holding", "reit": "REIT inmobiliario",
                "utility": "utility regulada"}
 
@@ -23,20 +24,21 @@ KIND_OVERRIDES = {"AMP": "insurer", "APO": "insurer", "KKR": "insurer", "BRK-B":
 # Subsectores GICS cuyo beneficio depende del precio de una materia prima o del ciclo.
 CYCLICAL_SUBS = ("oil & gas exploration", "oil & gas equipment", "oil & gas refining", "integrated oil",
                  "commodity chemicals", "fertilizers", "steel", "copper", "gold", "passenger airlines",
-                 "automobile manufacturers", "automotive parts", "homebuilding", "construction machinery",
+                 "automobile manufacturers", "automotive parts", "construction machinery",
                  "agricultural & farm machinery", "semiconductor", "casinos", "independent power")
 # Cíclicas dentro de subsectores que en conjunto no lo son: cruceros, memorias, litio, petroquímica.
 KIND_OVERRIDES |= dict.fromkeys(("RCL", "CCL", "NCLH", "WDC", "STX", "SNDK", "ALB", "LYB",
                                  "VST", "CEG"), "cyclical")  # las dos últimas generan a precio de mercado
-CYCLICAL_SIC = ((1000, 1499), (1531, 1531), (2911, 2911), (3310, 3399), (3510, 3537), (3559, 3559),
+CYCLICAL_SIC = ((1000, 1499), (2911, 2911), (3310, 3399), (3510, 3537), (3559, 3559),
                 (3674, 3674), (3711, 3716), (4512, 4512))
-GENERAL = ("industrial", "cyclical")  # usan FCF, ROIC y DCF
+CYCLICAL = ("cyclical", "homebuilder")
+GENERAL = ("industrial", *CYCLICAL)  # usan FCF, ROIC y DCF
 MIN_CYCLE_YEARS = 7
 MAX_ROE = 0.20  # un ROE superior suele deberse a patrimonio reducido por recompras
 
 
 def classify(ticker: str = "", sector: str | None = "", sub: str | None = "", sic: int | None = None) -> str:
-    """industrial | cyclical | bank | insurer | reit | utility. GICS si se conoce; si no, el código SIC de la SEC."""
+    """industrial | cyclical | homebuilder | bank | insurer | reit | utility. GICS si se conoce; si no, el código SIC de la SEC."""
     if ticker in KIND_OVERRIDES:
         return KIND_OVERRIDES[ticker]
     sector, sub = (sector or "").lower(), (sub or "").lower()
@@ -50,6 +52,8 @@ def classify(ticker: str = "", sector: str | None = "", sub: str | None = "", si
         if any(k in sub for k in ("diversified banks", "regional banks", "consumer finance",
                                   "investment banking", "mortgage finance")):
             return "bank"
+        if "homebuilding" in sub:
+            return "homebuilder"
         if any(k in sub for k in CYCLICAL_SUBS):
             return "cyclical"
         if "utilities" in sub:
@@ -60,6 +64,8 @@ def classify(ticker: str = "", sector: str | None = "", sub: str | None = "", si
             return "bank"
         if 6300 <= sic < 6411:
             return "insurer"
+        if sic == 1531:
+            return "homebuilder"
         if any(a <= sic <= b for a, b in CYCLICAL_SIC):
             return "cyclical"
         if 4911 <= sic <= 4941:
@@ -149,6 +155,36 @@ def cycle_metrics(metrics: dict) -> dict | None:
                     "netIncomeCagr5": _growth_between_averages(rows, "netIncome"),
                     # Subir y bajar es lo normal en una cíclica: se mira el peor año, no la volatilidad.
                     "revGrowthPositiveRatio5": None, "netMarginStd5": None}}
+
+
+def homebuilder_metrics(metrics: dict, split_factor: float = 1.0) -> dict | None:
+    """Ciclo de 10 años más un contraste con toda la historia: el activo es suelo y viviendas,
+    y una crisis inmobiliaria se lleva patrimonio, no solo beneficio."""
+    cycle = cycle_metrics(metrics)
+    if cycle is None:
+        return None
+    roe, prev = [], None
+    for r in metrics["years"]:
+        eq, ni = r.get("equity"), r.get("netIncome")
+        if eq is None or ni is None:
+            prev = None
+            continue
+        opening = prev if prev is not None else eq - ni
+        if eq > 0 and opening > 0:
+            roe.append((r["year"], ni / ((eq + opening) / 2)))
+        prev = eq
+    rows = _window(metrics, 10)
+    coverage = [r["ebit"] / r["interestIncurred"] for r in rows if r.get("ebit") is not None and r.get("interestIncurred")]
+    if coverage:
+        # El interés activado sale por el coste de ventas: con el gasto visible la cobertura es irreal.
+        cycle["agg"]["interestCoverageMedian5"] = st.median(coverage)
+    worst = min(roe, key=lambda p: p[1], default=(None, None))
+    fin = financial_metrics(metrics, split_factor)
+    mean = st.mean(v for _, v in roe) if len(roe) >= MIN_CYCLE_YEARS else None
+    return {**cycle, "bookValuePerShare": fin["bookValuePerShare"], "bvpsCagr5": fin["bvpsCagr5"],
+            "roeLong": mean, "roeYears": len(roe), "roeFrom": roe[0][0] if roe else None,
+            "worstRoe": worst[1], "worstRoeYear": worst[0], "coversBust": bool(roe) and roe[0][0] <= 2009,
+            "bookRange": roe_range(fin["bookValuePerShare"], mean)}
 
 
 def financial_metrics(metrics: dict, split_factor: float = 1.0) -> dict:

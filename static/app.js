@@ -279,7 +279,8 @@ function checklist(r) {
   ].join("");
 }
 
-const isGeneral = r => r.kind === "industrial" || r.kind === "cyclical";
+const isCyclical = r => r.kind === "cyclical" || r.kind === "homebuilder";
+const isGeneral = r => r.kind === "industrial" || isCyclical(r);
 function sectorBlock(r) {
   const m = r.sectorMetrics || {}, v = r.valuation || {};
   const kv = rows => `<div class="kv">${rows.map(([k, x]) => `<span>${k}</span><b>${x}</b>`).join("")}</div>`;
@@ -297,7 +298,13 @@ function sectorBlock(r) {
     ["P/FFO", fmt(v.priceToFfo, 1)], ["FFO por acción (último año)", fmt(m.ffoPerShare) + " $"],
     ["Crecimiento FFO/acción", pct(m.ffoPerShareCagr5)], ["Dividendo / FFO", pct(m.payoutFfoMedian5)],
     ["Deuda / activos", pct(m.debtToAssets)]]) + `<p class="small">FFO aproximado: beneficio + amortización − plusvalías etiquetadas (mediana de 3 años en P/FFO).</p>`;
-  const cycle = r.kind !== "cyclical" ? "" : `<h3>Ciclo</h3>` + (m.years ? kv([
+  const b = m.bookRange || {};
+  const builder = r.kind !== "homebuilder" || !m.years ? "" : `<h3>Contraste con el valor contable</h3>` + kv([
+    ["P/VC", fmt(v.priceToBook)], ["Valor contable por acción", fmt(m.bookValuePerShare) + " $"],
+    [`ROE medio desde ${m.roeFrom ?? "s/d"}`, pct(m.roeLong)], [`Peor año (${m.worstRoeYear ?? "s/d"}), ROE`, pct(m.worstRoe)],
+    ["Valor según ROE medio", b.valid ? `${fmt(b.low, 0)}–${fmt(b.high, 0)} $` : "s/d"]]) +
+    `<p class="small">${m.coversBust ? "El ROE medio incluye la crisis de 2008." : "Su historial no incluye la crisis de 2008."} Su activo es suelo y viviendas: en una crisis se deprecia, y el suelo controlado con opciones no se ve en estos datos.</p>`;
+  const cycle = !isCyclical(r) ? "" : builder + `<h3>Ciclo</h3>` + (m.years ? kv([
     ["Parte del ciclo", esc(m.phase || "s/d")], ["Margen operativo actual", pct(m.operatingMarginNow)],
     [`Mediana de ${m.years} años`, pct(m.operatingMarginMid)], ["Peor margen neto", pct(m.worstNetMargin)],
     ["Beneficio a mitad de ciclo", moneyB(m.netIncomeNormal)], ["Owner earnings a mitad de ciclo", moneyB(m.ownerEarningsNormal)]]) +

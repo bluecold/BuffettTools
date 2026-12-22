@@ -147,7 +147,9 @@ Si la empresa publica `Revenues` y además ingresos de contratos, manda el mayor
 
 Margen bruto/operativo/neto, ROE (simple y con promedio), ROA, **ROIC** ≈ EBIT·(1−t)/capital
 invertido (t = tipo efectivo acotado a [0, 45 %], defecto 21 %; capital = patrimonio +
-deuda − caja), EBITDA = EBIT + depreciación. Sin amortización no hay EBITDA
+deuda − caja), EBITDA = EBIT + depreciación. Deuda total: `ltDebt + stDebt`, salvo que falten o que la cifra
+única (`debtTotal`) sea > 1,5 veces mayor (ORCL, APD, DPZ…); `debtPartial` es una sola clase de deuda y se avisa.
+Sin beneficio antes de impuestos, se reconstruye como beneficio neto + impuestos. Sin amortización no hay EBITDA
 (`None`). Sin `OperatingIncomeLoss`, EBIT = beneficio
 antes de impuestos + intereses (`ebitDerived`), nunca el beneficio neto; deuda/EBITDA, cobertura de intereses,
 deuda/patrimonio, **FCF** = OCF − capex, **owner earnings** = FCF − SBC
@@ -217,6 +219,18 @@ LYB por ticker. Usan el método general con estos cambios:
 - **Fase**: margen operativo actual / mediana > 1,25 «alta», < 0,8 «baja». En la baja no puede ser
   «excelente»: no se distingue un valle de un deterioro permanente.
 - Con menos de 7 años de datos se usa el método general y se avisa.
+
+### Constructoras (`kind = homebuilder`, `sectors.homebuilder_metrics`)
+
+Método de cíclicas más un contraste con toda la historia disponible (desde 2008), porque una crisis
+inmobiliaria se lleva patrimonio, no solo beneficio:
+
+- **Valoración**: se añade P/VC frente a valor contable × (ROE medio desde 2008 − g)/(r − g), con el mismo
+  peso que el DCF. El ROE medio (no la mediana) para que la crisis cuente; tope del 20 %.
+- **Consistencia**: el peor ROE de toda la historia sustituye al peor margen de 10 años, con peso doble.
+- **Cobertura**: con el interés devengado; el activado en inventario sale por el coste de ventas.
+- No puede ser «excelente» si cotiza por encima del rango contable o si su historia no llega a 2009.
+- Límites: los datos XBRL empiezan en 2008 y la caída empezó antes; el suelo con opciones no se ve.
 
 ### Utilities reguladas (`kind = utility`)
 
@@ -447,6 +461,9 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
 13. **Utilities reguladas (2026-12-22):** método propio; la amortización ausente deja de contar como 0 en el
     EBITDA (PCG, PEG…). 34 tests.
 
+14. **Constructoras y deuda (2026-12-22):** método propio con la crisis de 2008; deuda infravalorada corregida
+    (ORCL figuraba con 7 mil M$ y tiene 130 mil M$). 36 tests.
+
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
 **P0 — robustez/corrección**
@@ -455,8 +472,7 @@ tocar pesos, umbrales o métodos**: así la UI avisa de que el cambio puede debe
   «observar») no encabece la lista de «interesantes»; o mostrar el bucket ya ordena.
 
 **P1 — valor analítico**
-- [ ] Constructoras (NVR, PHM, DHI…): la ventana de 10 años no incluye 2008 y varias no etiquetan el
-  resultado operativo; faltaría P/VC como contraste.
+- [ ] Deuda publicada solo por segmentos (F, GM, TXT, PCAR…): la API de la SEC no la da; hoy solo se avisa.
 - [ ] P/E y FCF yield «owner» usando owner earnings por acción normalizados como
   métrica principal junto al P/E contable (caso ABBV).
 - [ ] Señales complementarias sin romper el método: dividendos y su cobertura con
