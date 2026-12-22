@@ -214,7 +214,7 @@ function applyFilters() {
     const v = r.valuation || {}, yc = yearChange(r);
     const on = watchlist.includes(r.ticker) ? " on" : "";
     return `<tr data-ticker="${esc(r.ticker)}" tabindex="0">
-      <td><span class="ticker">${esc(r.ticker)}</span></td>
+      <td><span class="ticker">${esc(r.ticker)}</span>${r.dataQuality?.level === "baja" ? ` <span title="Datos incompletos: ${esc(r.dataQuality.critical.join("; "))}">⚠</span>` : ""}</td>
       <td style="max-width:220px;overflow:hidden;text-overflow:ellipsis" title="${esc(r.name)}">${esc(r.name)}</td>
       <td>${fmt(r.price)}</td>
       <td><span class="score ${scoreCls(r.score)}">${fmtScore(r.score)}</span></td>
@@ -241,6 +241,11 @@ function clearFilters() {
 }
 
 /* ---------- detalle ---------- */
+function qualityText(q) {
+  if (!q) return "s/d";
+  const gaps = [...(q.critical || []), ...(q.minor || [])];
+  return q.level + (gaps.length ? " — " + gaps.join("; ") : "");
+}
 function subBar(label, v) {
   return `<div class="sub"><span>${label}</span><div class="bar"><div style="width:${v ?? 0}%"></div></div><b>${v != null ? fmt(v, 1) : "s/d"}</b></div>`;
 }
@@ -316,6 +321,7 @@ function openDetail(ticker) {
       <span>Máx/mín 52 sem.</span><b>${fmt(r.fiftyTwoWeekHigh)} / ${fmt(r.fiftyTwoWeekLow)}</b>
       <span>Capitalización aprox.</span><b>${r.marketCapApprox ? moneyB(r.marketCapApprox) : "—"}</b>
       <span>Datos</span><b>${esc(r.fundamentalsAsOf || "")}</b>
+      <span>Calidad de datos</span><b>${esc(qualityText(r.dataQuality))}</b>
       <span>Foso (proxy)</span><b>${esc(r.moatProxy || "—")}</b>
     </div>
     <h3>Puntuación por bloques</h3>

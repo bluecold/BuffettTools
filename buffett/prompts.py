@@ -56,6 +56,10 @@ def build_memo(r: dict) -> str:
                  f"(calidad/foso {subs.get('calidadMoat')}, consistencia {subs.get('consistenciaOwner')}, "
                  f"balance {subs.get('balance')}, valoración {subs.get('valoracion')}, gestión {subs.get('gestion')}, crecimiento {subs.get('crecimiento')})")
     lines.append(f"- Veredicto del screener: {r.get('verdict')} | Foso (proxy): {r.get('moatProxy')}")
+    dq = r.get("dataQuality") or {}
+    if dq.get("critical") or dq.get("minor"):
+        lines.append(f"- Calidad de los datos: {dq.get('level')} ("
+                     + "; ".join(dq.get("critical", []) + dq.get("minor", [])) + ")")
     if r.get("risks"):
         lines.append("- Riesgos detectados: " + "; ".join(r["risks"]))
     if r.get("tooHardReasons"):

@@ -12,27 +12,33 @@ import statistics as st
 CONCEPTS: dict[str, list[str]] = {
     "revenue": ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues",
                 "SalesRevenueNet", "RevenueFromContractWithCustomerIncludingAssessedTax",
-                "OperatingRevenues"],
+                "OperatingRevenues", "RevenuesNetOfInterestExpense", "RegulatedAndUnregulatedOperatingRevenue"],
     "grossProfit": ["GrossProfit"],
     "operatingIncome": ["OperatingIncomeLoss"],
-    "netIncome": ["NetIncomeLoss", "ProfitLoss"],
+    "netIncome": ["NetIncomeLoss", "ProfitLoss", "NetIncomeLossAvailableToCommonStockholdersBasic"],
     "pretaxIncome": ["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
                      "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments"],
     "tax": ["IncomeTaxExpenseBenefit"],
     "ocf": ["NetCashProvidedByUsedInOperatingActivities",
             "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"],
-    "capex": ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"],
-    "sbc": ["ShareBasedCompensation"],
+    "capex": ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets",
+              "PaymentsToAcquireOilAndGasPropertyAndEquipment", "PaymentsForProceedsFromProductiveAssets",
+              "PaymentsToAcquireOtherProductiveAssets", "PaymentsForCapitalImprovements",
+              "PaymentsToAcquireMachineryAndEquipment", "PaymentsToExploreAndDevelopOilAndGasProperties",
+              "PaymentsToDevelopRealEstateAssets", "PaymentsForConstructionInProcess"],
+    "sbc": ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"],
     "depreciation": ["DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet",
-                     "Depreciation"],
+                     "DepreciationAndAmortization", "Depreciation"],
     "assets": ["Assets"],
     "liabilities": ["Liabilities"],
     "equity": ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"],
     "cash": ["CashAndCashEquivalentsAtCarryingValue",
              "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents"],
-    "ltDebt": ["LongTermDebtNoncurrent", "LongTermDebt"],
-    "stDebt": ["LongTermDebtCurrent", "DebtCurrent", "ShortTermBorrowings", "ShorttermBorrowings"],
-    "interestExpense": ["InterestExpense", "InterestExpenseDebt"],
+    "ltDebt": ["LongTermDebtNoncurrent", "LongTermDebt", "LongTermDebtAndCapitalLeaseObligations"],
+    "stDebt": ["LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent", "DebtCurrent", "ShortTermBorrowings", "ShorttermBorrowings"],
+    "interestExpense": ["InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt",
+                        # último recurso: intereses pagados en caja
+                        "InterestExpenseOperating", "InterestPaidNet"],
     "sharesDiluted": ["WeightedAverageNumberOfDilutedSharesOutstanding",
                       "CommonStockSharesOutstanding"],
     "sharesBasic": ["WeightedAverageNumberOfSharesOutstandingBasic"],
@@ -40,7 +46,11 @@ CONCEPTS: dict[str, list[str]] = {
     "buybacks": ["PaymentsForRepurchaseOfCommonStock", "PaymentsForRepurchaseOfEquity"],
 }
 
-SHARE_FIELDS = {"sharesDiluted", "sharesBasic"}
+SHARE_FIELDS = ("sharesDiluted", "sharesBasic")
+FLOW_FIELDS = ("revenue", "netIncome", "ocf")
+
+# Subir al cambiar CONCEPTS o la extracción: invalida sola la caché data/cache/sec_*.json.
+METRICS_VERSION = 3
 
 
 def _period_year(end_str: str) -> int | None:
@@ -65,7 +75,12 @@ def normalize_shares(val: float | None) -> float | None:
 
 
 def _annual_series(tag_data: dict, unit: str) -> dict[int, float]:
-    """Devuelve {año_fiscal: valor} filtrando periodos anuales reales (~1 año)
+    """Devuelve {año_fiscal: valor}."""
+    return {y: v for y, (_, _, v) in _annual_points(tag_data, unit).items()}
+
+
+def _annual_points(tag_data: dict, unit: str) -> dict[int, tuple[str, str, float]]:
+    """Devuelve {año_fiscal: (filed, end, valor)} filtrando periodos anuales reales (~1 año)
     y quedándose con el filed más reciente por ejercicio."""
     units = (tag_data or {}).get("units", {}).get(unit) or []
     best: dict[int, tuple[str, str, float]] = {}
@@ -95,29 +110,163 @@ def _annual_series(tag_data: dict, unit: str) -> dict[int, float]:
         key = (filed, end[:10])
         if year not in best or key >= (best[year][0], best[year][1]):
             best[year] = (filed, end[:10], float(e["val"]))
-    return {y: v for y, (_, _, v) in best.items()}
+    return best
+
+
+def _split_factor(ratio: float) -> float | None:
+    """Reconoce un split (o contrasplit) en el cociente entre dos versiones de un mismo
+    recuento. Un cociente ~1000 o ~1e6 es un cambio de unidades, no un split."""
+    if ratio <= 0:
+        return None
+    big = ratio if ratio > 1 else 1.0 / ratio
+    for f in (4 / 3, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50):
+        if abs(big / f - 1) < 0.015:
+            return float(f) if ratio > 1 else 1.0 / f
+    return None
+
+
+def _restatements(tag_data: dict, unit: str) -> list[tuple[str, str, float, tuple]]:
+    """[(filed anterior, filed nuevo, cociente, periodo)] de cada periodo publicado varias veces."""
+    periods: dict[tuple, list] = {}
+    for e in ((tag_data or {}).get("units") or {}).get(unit) or []:
+        if e.get("start") and e.get("val") and e.get("filed"):
+            val = normalize_shares(e["val"]) if unit == "shares" else e["val"]
+            if val:
+                periods.setdefault((e["start"], e["end"]), []).append((e["filed"], val))
+    out = []
+    for period, versions in periods.items():
+        versions.sort()
+        out += [(d0, d1, b / a, period) for (d0, a), (d1, b) in zip(versions, versions[1:])]
+    return out
+
+
+def detect_splits(facts: dict) -> list[tuple[str, float]]:
+    """[(fecha del primer informe ya ajustado, factor)] según la propia SEC.
+
+    Tras un split la empresa reexpresa los periodos comparativos: el MISMO periodo
+    aparece multiplicado por el factor en un informe posterior."""
+    gaap = (facts.get("facts") or {}).get("us-gaap") or {}
+    seen = []
+    for tag in ("WeightedAverageNumberOfDilutedSharesOutstanding",
+                "WeightedAverageNumberOfSharesOutstandingBasic"):
+        for d0, d1, ratio, _ in _restatements(gaap.get(tag), "shares"):
+            f = _split_factor(ratio)
+            if f:
+                seen.append((d1, d0, f))
+    # Respaldo, solo si las acciones no dicen nada, con el BPA (p. ej. Alphabet, que publica las acciones por clase): va a la
+    # inversa y está redondeado, así que se exigen dos periodos con el mismo factor.
+    by_eps: dict[float, list] = {}
+    eps = [] if seen else _restatements(gaap.get("EarningsPerShareDiluted"), "USD/shares")
+    for d0, d1, ratio, period in eps:
+        f = _split_factor(1 / ratio)
+        if f and max(f, 1 / f) >= 2:
+            by_eps.setdefault(round(f, 4), []).append((d1, d0, f, period))
+    for group in by_eps.values():
+        if len({g[3] for g in group}) >= 2:
+            seen += [g[:3] for g in group]
+    # Cada observación acota los splits entre dos informes (d0, d1]. Se descuentan los ya
+    # aceptados dentro de ese intervalo: si queda algo, es un split nuevo.
+    out: list[tuple[str, float]] = []
+    for d1, d0, f in sorted(seen):
+        for d, g in out:
+            if d0 < d:
+                f /= g
+        rest = _split_factor(f)
+        if rest:
+            out.append((d1, rest))
+    return out
+
+
+def _adjust_for_splits(value: float, filed: str, splits: list[tuple[str, float]]) -> float:
+    for date, factor in splits:
+        if filed < date:
+            value *= factor
+    return value
+
+
+def _fix_units(value: float, reference: float | None) -> float:
+    """Corrige errores de ×1.000 / ×1.000.000 comparando con una referencia independiente."""
+    if not value or not reference or reference <= 0:
+        return value
+    for k in (1.0, 1e3, 1e-3, 1e6, 1e-6):
+        if 0.6 < value * k / reference < 1.7:
+            return value * k
+    return value
 
 
 def extract_years(facts: dict) -> dict[int, dict[str, float]]:
-    """De companyfacts a {year: {campo: valor}}."""
+    """De companyfacts a {year: {campo: valor}}. Acciones en unidades y ajustadas por splits."""
     gaap = (facts.get("facts") or {}).get("us-gaap") or {}
     by_year: dict[int, dict[str, float]] = {}
     for field, tags in CONCEPTS.items():
-        unit = "shares" if field in SHARE_FIELDS else "USD"
-        series: dict[int, float] = {}
+        if field in SHARE_FIELDS:
+            continue
         for tag in tags:
-            s = _annual_series(gaap.get(tag), unit)
-            for y, v in s.items():
-                series.setdefault(y, v)
-        for y, v in series.items():
-            by_year.setdefault(y, {})[field] = v
-    # Fallback DEI: acciones en circulación a la fecha de filing (cubre a
-    # emisores que no etiquetan acciones diluidas en us-gaap, p. ej. Visa).
-    dei = (facts.get("facts") or {}).get("dei") or {}
-    s = _annual_series(dei.get("EntityCommonStockSharesOutstanding"), "shares")
-    for y, v in s.items():
-        by_year.setdefault(y, {}).setdefault("sharesBasic", v)
+            for y, v in _annual_series(gaap.get(tag), "USD").items():
+                by_year.setdefault(y, {}).setdefault(field, v)
+    # «Ingresos de contratos» excluye intereses, primas o alquileres: si la empresa publica
+    # también el total, manda el total.
+    for tag in ("Revenues", "RevenuesNetOfInterestExpense"):
+        for y, v in _annual_series(gaap.get(tag), "USD").items():
+            if v > (by_year.get(y, {}).get("revenue") or 0):
+                by_year.setdefault(y, {})["revenue"] = v
+    # Un ejercicio existe solo si tiene cuenta de resultados o flujo de caja. Sin esto, la
+    # fecha de portada del 10-K o un balance suelto crean un «último año» vacío.
+    by_year = {y: d for y, d in by_year.items() if any(k in d for k in FLOW_FIELDS)}
+
+    splits = detect_splits(facts)
+    eps = _annual_series(gaap.get("EarningsPerShareDiluted"), "USD/shares")
+    for field in SHARE_FIELDS:
+        for tag in CONCEPTS[field]:
+            for y, (filed, _, v) in _annual_points(gaap.get(tag), "shares").items():
+                if y not in by_year or field in by_year[y]:
+                    continue
+                shares = normalize_shares(v)
+                if not shares:
+                    continue
+                ni = by_year[y].get("netIncome")
+                if ni and abs(eps.get(y) or 0) >= 0.05:
+                    shares = _fix_units(shares, ni / eps[y])
+                by_year[y][field] = _adjust_for_splits(shares, filed, splits)
     return by_year
+
+
+def latest_shares(facts: dict, years: dict[int, dict[str, float]]) -> dict | None:
+    """Recuento de acciones más reciente (incluye 10-Q): {"value", "end", "filed"}.
+
+    Prefiere la media diluida del último periodo; si no existe, la portada del informe.
+    Descarta recuentos anteriores al último ejercicio (p. ej. un dato suelto de 2009)."""
+    if not years:
+        return None
+    root = facts.get("facts") or {}
+    last = max(years)
+    splits = detect_splits(facts)
+    reference = years[last].get("sharesDiluted") or years[last].get("sharesBasic")
+    for tax, tag in (("us-gaap", "WeightedAverageNumberOfDilutedSharesOutstanding"),
+                     ("dei", "EntityCommonStockSharesOutstanding")):
+        entries = [e for e in (((root.get(tax) or {}).get(tag) or {}).get("units") or {}).get("shares") or []
+                   if e.get("val") and e.get("end") and e.get("filed") and (_period_year(e["end"]) or 0) >= last]
+        if not entries:
+            continue
+        # A igual cierre: el informe más reciente y, dentro de él, el periodo más corto.
+        e = max(entries, key=lambda x: (x["end"], x["filed"], x.get("start") or ""))
+        value = normalize_shares(e["val"])
+        if value:
+            value = _adjust_for_splits(value, e["filed"], splits)
+            return {"value": _fix_units(value, reference), "end": e["end"], "filed": e["filed"]}
+    return None
+
+
+def merge_facts(old: dict, new: dict) -> dict:
+    """Une companyfacts de un registrante predecesor con los de su sucesor."""
+    out = {"entityName": new.get("entityName") or old.get("entityName"), "facts": {}}
+    for src in (old, new):
+        for tax, tags in (src.get("facts") or {}).items():
+            for tag, data in tags.items():
+                units = out["facts"].setdefault(tax, {}).setdefault(tag, {"units": {}})["units"]
+                for unit, entries in (data.get("units") or {}).items():
+                    units.setdefault(unit, []).extend(entries)
+    return out
 
 
 def _safe_div(a, b):
@@ -137,7 +286,7 @@ def _median(vals):
     return st.median(vals) if vals else None
 
 
-def compute_metrics(years: dict[int, dict[str, float]]) -> dict:
+def compute_metrics(years: dict[int, dict[str, float]], shares_latest: dict | None = None) -> dict:
     """Calcula ratios por año y agregados robustos (medianas 5 años)."""
     ys = sorted(years)
     rows: list[dict] = []
@@ -149,7 +298,14 @@ def compute_metrics(years: dict[int, dict[str, float]]) -> dict:
         for k, v in d.items():
             row[k] = normalize_shares(v) if k in SHARE_FIELDS else v
         rev = d.get("revenue")
-        ebit = d.get("operatingIncome", d.get("netIncome"))
+        # Sin resultado operativo publicado: EBIT = beneficio antes de impuestos + intereses.
+        # Nunca el beneficio neto. El margen derivado no suma los intereses (criterio prudente
+        # y razonable en financieras, donde el interés es un coste operativo).
+        ebit = op_income = d.get("operatingIncome")
+        if ebit is None and d.get("pretaxIncome") is not None:
+            op_income = d["pretaxIncome"]
+            ebit = op_income + abs(d.get("interestExpense") or 0)
+            row["ebitDerived"] = True
         ni = d.get("netIncome")
         equity = d.get("equity")
         assets = d.get("assets")
@@ -157,12 +313,12 @@ def compute_metrics(years: dict[int, dict[str, float]]) -> dict:
             d.get("ltDebt") is not None or d.get("stDebt") is not None) else None
         cash = d.get("cash") or 0
         ocf = d.get("ocf")
-        capex = d.get("capex") or 0
+        capex = d.get("capex")
         sbc = d.get("sbc") or 0
         row["totalDebt"] = debt
         row["netDebt"] = (debt - cash) if debt is not None else None
         row["grossMargin"] = _safe_div(d.get("grossProfit"), rev)
-        row["operatingMargin"] = _safe_div(ebit, rev)
+        row["operatingMargin"] = _safe_div(op_income, rev)
         row["netMargin"] = _safe_div(ni, rev)
         # Con patrimonio negativo (recompras acumuladas), ROE y deuda/patrimonio carecen de sentido
         row["roe"] = _safe_div(ni, equity) if (equity is not None and equity > 0) else None
@@ -186,11 +342,13 @@ def compute_metrics(years: dict[int, dict[str, float]]) -> dict:
         row["debtToEbitda"] = (_safe_div(debt, row["ebitda"])
                                if (row["ebitda"] is not None and row["ebitda"] > 0) else None)
         row["debtToEquity"] = _safe_div(debt, equity) if (equity is not None and equity > 0) else None
-        row["fcf"] = (ocf - capex) if ocf is not None else None
+        # Sin dato de capex no hay FCF: suponer capex = 0 infla la caja del negocio.
+        row["fcf"] = (ocf - capex) if (ocf is not None and capex is not None) else None
         # Owner earnings estilo Buffett: caja operativa menos capex y menos
         # retribución en acciones (coste real para el socio, aunque no sea caja).
         row["ownerEarnings"] = (row["fcf"] - sbc) if row["fcf"] is not None else None
-        row["fcfConversion"] = _safe_div(row["fcf"], ni)
+        # Con pérdidas el cociente engaña (negativo / negativo = «buena» conversión).
+        row["fcfConversion"] = _safe_div(row["fcf"], ni) if (ni is not None and ni > 0) else None
         row["sbcToRevenue"] = _safe_div(d.get("sbc"), rev)
         row["fcfMargin"] = _safe_div(row["fcf"], rev)
         row["oeMargin"] = _safe_div(row["ownerEarnings"], rev)
@@ -206,8 +364,8 @@ def compute_metrics(years: dict[int, dict[str, float]]) -> dict:
         prev_year_data = d
 
     def last_n(field, n=5):
-        vals = [r.get(field) for r in rows if r.get(field) is not None]
-        return vals[-n:] if vals else []
+        # Ventana de años naturales: un dato de hace 8 años no cuenta como «últimos 5».
+        return [r[field] for r in rows if r["year"] > rows[-1]["year"] - n and r.get(field) is not None]
 
     def frac_positive(field, n=5):
         vals = last_n(field, n)
@@ -216,26 +374,27 @@ def compute_metrics(years: dict[int, dict[str, float]]) -> dict:
         return sum(1 for v in vals if v > 0) / len(vals)
 
     rev_vals = [(r["year"], r["revenue"]) for r in rows if r.get("revenue")]
-    ni_vals = [(r["year"], r["netIncome"]) for r in rows if r.get("netIncome") and r["netIncome"] > 0]
+    ni_vals = [(r["year"], r["netIncome"]) for r in rows if r.get("netIncome") is not None]
     span_rev = (rev_vals[-1][0] - rev_vals[0][0]) if len(rev_vals) >= 2 else 0
-    span_ni = (ni_vals[-1][0] - ni_vals[0][0]) if len(ni_vals) >= 2 else 0
-    # CAGR a 5 años usando el punto de hace <=5 años más cercano disponible
+    # CAGR a 5 años: el punto de hace 5 años o, si falta, el más cercano (4 a 7 años).
+    # Si el inicio o el final son pérdidas no hay tasa de crecimiento (None).
     def cagr_5(vals):
         if len(vals) < 2:
             return None
         target_year = vals[-1][0] - 5
-        cand = [v for v in vals if v[0] <= target_year + 1]
+        cand = [v for v in vals if target_year - 2 <= v[0] <= target_year + 1]
         if not cand:
             return None
-        y0, v0 = cand[-1]
+        y0, v0 = min(cand, key=lambda v: abs(v[0] - target_year))
         n = vals[-1][0] - y0
         return _cagr(v0, vals[-1][1], n) if n > 0 else None
 
     shares = [(r["year"], r.get("sharesDiluted") or r.get("sharesBasic"))
-              for r in rows if (r.get("sharesDiluted") or r.get("sharesBasic"))]
+              for r in rows if (r.get("sharesDiluted") or r.get("sharesBasic"))
+              and r["year"] > rows[-1]["year"] - 6]
     shares_cagr = None
     if len(shares) >= 4:
-        y0, v0 = shares[max(0, len(shares) - 6)]
+        y0, v0 = shares[0]
         n = shares[-1][0] - y0
         shares_cagr = _cagr(v0, shares[-1][1], n) if n > 0 and v0 and shares[-1][1] else None
 
@@ -261,12 +420,14 @@ def compute_metrics(years: dict[int, dict[str, float]]) -> dict:
         "revenueCagr5": cagr_5(rev_vals),
         "revenueCagrAll": _cagr(rev_vals[0][1], rev_vals[-1][1], span_rev) if len(rev_vals) >= 2 else None,
         "netIncomeCagr5": cagr_5(ni_vals),
+        "netIncomeLast": ni_vals[-1][1] if ni_vals else None,
         "debtToEbitdaMedian5": _median(last_n("debtToEbitda", 5)),
         "debtToEbitdaLast": rows[-1].get("debtToEbitda") if rows else None,
         "interestCoverageMedian5": _median(last_n("interestCoverage", 5)),
         "debtToEquityLast": rows[-1].get("debtToEquity") if rows else None,
         "sbcToRevenueMedian5": _median(last_n("sbcToRevenue", 5)),
         "sharesCagr": shares_cagr,
+        "sharesLatest": shares_latest,
         "latest": rows[-1] if rows else {},
         "ownerEarningsSeries": [(r["year"], r.get("ownerEarnings")) for r in rows if r.get("ownerEarnings") is not None],
         "fcfSeries": [(r["year"], r.get("fcf")) for r in rows if r.get("fcf") is not None],

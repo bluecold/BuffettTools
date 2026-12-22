@@ -16,14 +16,14 @@ Escanea acciones de EE. UU. con datos reales (sin inventar cifras):
 
 - **Fundamentales:** SEC EDGAR XBRL *Company Facts* (formularios 10-K/20-F anuales).
 - **Precios:** Yahoo Finance (serie semanal de 1 año).
-- **Universo:** S&P 500 (Wikipedia), un subconjunto curado de ~80 grandes compañías,
+- **Universo:** S&P 500 (Wikipedia), un subconjunto curado de 75 grandes compañías,
   un peer-set «estilo Berkshire» o tus propios tickers.
 
 Para cada empresa calcula la **checklist de 8 pasos de buffett-lens** con proxies cuantitativos:
 
 | Paso (carta) | Proxy en la app |
 |---|---|
-| 1. Círculo de competencia (1996) | Veredicto *too hard* si faltan datos, ROIC negativo o es financiera |
+| 1. Círculo de competencia (1996) | Veredicto *too hard* con menos de 4 años de datos; aviso en la ficha si el ROIC es negativo o es financiera |
 | 2. Cómo gana dinero | Márgenes bruto/operativo/neto (mediana 5 años) |
 | 3. Foso (2007) | ROIC/ROE persistentes + márgenes estables → «foso (proxy)» |
 | 4. Deuda sensata · owner earnings | Deuda/EBITDA, cobertura de intereses; FCF y *owner earnings* = flujo operativo − capex − SBC |
@@ -33,6 +33,8 @@ Para cada empresa calcula la **checklist de 8 pasos de buffett-lens** con proxie
 | 8. Test de los 10 años | Consistencia 5-10 años (FCF+, beneficio+, ingresos+) |
 
 **Score Buffett 0-100** = calidad/foso 25 % · consistencia 20 % · valoración 20 % · balance 15 % · gestión 10 % · crecimiento 10 %.
+«Interesante» y «Excelente» exigen además una valoración ≥ 45/100; por debajo, el veredicto es «esperar mejor precio».
+Si faltan datos esenciales (capex, resultado operativo, acciones…) la empresa se marca con ⚠ y no puede ser «Excelente».
 Veredictos: *Excelente para seguir de cerca · Interesante para seguir · Observar · Poco atractivo · Descartar · Demasiado difícil*.
 El producto principal es el **listado de activos interesantes a seguir** (filtrable y exportable),
 con tu **watchlist** en el navegador (★) y un **memo por empresa** listo para pegar en ChatGPT/Claude/Gemini
@@ -81,7 +83,7 @@ buffett/
   resources.json        Los 127 recursos de hft.md (prompts CC0 incluidos, con su texto)
   engine.py             Orquestación del escaneo (paralelo, con progreso)
   cli.py                Comandos scan / analyze / resources
-tests/test_engine_logic.py   Tests con empresas sintéticas (buena y mala)
+tests/test_engine_logic.py   Tests con empresas sintéticas y datos reales recortados (tests/fixtures/)
 data/cache/             Caché local (se crea sola; último escaneo en data/last_scan.json)
 ```
 

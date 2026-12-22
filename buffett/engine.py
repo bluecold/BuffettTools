@@ -44,8 +44,8 @@ CURATED: list[tuple[str, str]] = [
 # citado/comprado históricamente. Solo como universo de estudio (las
 # participaciones cambian; verifica siempre la fuente oficial 13F).
 BERKSHIRE_STYLE = ["AAPL", "BAC", "AXP", "KO", "CVX", "OXY", "AMZN", "WMT",
-                   "COST", "MO", "KHC", "VZ", "SNOW", "NU", "BYDDY", "DJCO",
-                   "HEI", "GL", "DOLE", "CPRT", "POOL", "MMC", "MCO"]
+                   "COST", "MO", "KHC", "VZ", "SNOW", "NU", "DJCO",
+                   "HEI", "GL", "DOLE", "CPRT", "POOL", "MRSH", "MCO"]
 
 
 def curated_universe() -> list[dict]:
@@ -79,7 +79,13 @@ def _analyze_one(item: dict, tmap: dict) -> dict:
         price = price_info.get("price") if price_info else None
         metrics = sec["metrics"]
         # Las tuplas (año, valor) se serializan como listas al venir de caché.
-        scored = score_company(metrics, price, sector=result["sector"])
+        # Splits posteriores al último informe: Yahoo ya da el precio ajustado, la SEC aún no.
+        split_factor = 1.0
+        filed = (metrics["agg"].get("sharesLatest") or {}).get("filed")
+        for date, factor in (price_info or {}).get("splits") or []:
+            if filed and date > filed:
+                split_factor *= factor
+        scored = score_company(metrics, price, sector=result["sector"], split_factor=split_factor)
         closes = (price_info or {}).get("closes1yWeekly") or []
         change_52w = (closes[-1] / closes[0] - 1.0) if (len(closes) >= 2 and closes[0]) else None
         result.update(

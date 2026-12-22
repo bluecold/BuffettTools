@@ -1,9 +1,12 @@
+import json
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from buffett.metrics import compute_metrics, extract_years, normalize_shares
+from buffett import data_sources as ds, engine
+from buffett.metrics import (compute_metrics, detect_splits, extract_years, latest_shares,
+                             merge_facts, normalize_shares)
 from buffett.scoring import score_company, scale
 from buffett.valuation import intrinsic_range, dcf_per_share
 
@@ -57,7 +60,7 @@ def test_great_company_scores_high():
     m = compute_metrics(great_company_years())
     assert m["agg"]["nYears"] == 10
     assert m["agg"]["fcfPositiveRatio5"] == 1.0
-    r = score_company(m, price=40.0, sector="Tecnología")
+    r = score_company(m, price=150.0, sector="Tecnología")
     print("great:", r["score"], r["verdict"], r["subs"], r["valuation"]["marginOfSafetyLow"])
     assert r["score"] >= 70
     assert r["bucket"] in ("excelente", "interesante")
@@ -173,15 +176,119 @@ def test_non_contiguous_revenue_growth():
     assert "revenueGrowth" not in row_2021
 
 
+# ---------- Datos reales de la SEC recortados (tests/fixtures/) ----------
+def facts(name):
+    return json.loads((Path(__file__).parent / "fixtures" / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def real_metrics(f):
+    years = extract_years(f)
+    return compute_metrics(years, latest_shares(f, years))
+
+
+def test_real_bkng_split_and_no_ghost_year():
+    f = facts("BKNG")
+    assert [round(x) for _, x in detect_splits(f)] == [25]
+    m = real_metrics(f)
+    # La portada del 10-K (feb-2026) no puede crear un ejercicio 2026 vacío
+    assert m["agg"]["lastYear"] == 2025
+    assert m["agg"]["latest"]["revenue"] and m["agg"]["latest"]["interestExpense"]
+    assert 700e6 < m["agg"]["sharesLatest"]["value"] < 800e6
+    assert -0.10 < m["agg"]["sharesCagr"] < 0  # recompras, no dilución
+    v = score_company(m, 155.47, "Consumer Discretionary")["valuation"]
+    assert v["pe"] > 20 and not v["perShareUnreliable"]
+
+
+def test_real_split_after_last_filing():
+    # Precio ya dividido 25:1 y SEC todavía con el recuento anterior
+    m = compute_metrics(great_company_years())
+    before = score_company(m, 150.0, "Tecnología")["valuation"]
+    after = score_company(m, 150.0 / 25, "Tecnología", split_factor=25.0)["valuation"]
+    assert abs(before["pe"] - after["pe"]) < 1e-6
+
+
+def test_real_eog_oil_capex():
+    last = real_metrics(facts("EOG"))["agg"]["latest"]
+    assert last["capex"] == 6115000000.0
+    assert last["fcf"] == last["ocf"] - last["capex"]
+
+
+def test_real_xom_predecessor():
+    assert ds.PREDECESSOR_CIK[facts("XOM")["cik"]] == facts("XOM_predecesor")["cik"]
+    assert real_metrics(facts("XOM"))["agg"]["nYears"] < 4
+    m = real_metrics(merge_facts(facts("XOM_predecesor"), facts("XOM")))
+    assert m["agg"]["nYears"] >= 5 and m["agg"]["sharesLatest"]["value"] > 3.5e9
+
+
+def test_real_mcd_units_and_visa_stale_shares():
+    m = real_metrics(facts("MCD"))
+    assert 650e6 < m["agg"]["sharesLatest"]["value"] < 750e6
+    assert -0.05 < m["agg"]["sharesCagr"] < 0
+    # Visa: el único recuento sin desglose es de 2009; mejor s/d que usarlo
+    m = real_metrics(facts("V"))
+    assert m["agg"]["sharesLatest"] is None
+    r = score_company(m, 429.4, "Financials")
+    assert r["valuation"]["pe"] is None and r["dataQuality"]["level"] == "baja"
+    assert r["bucket"] == "observar"
+
+
+def test_real_consecutive_and_eps_splits():
+    assert [x for _, x in detect_splits(facts("CPRT"))] == [2.0, 2.0]   # dos 2:1 seguidos
+    assert [round(x) for _, x in detect_splits(facts("GOOG"))] == [20]  # solo visible en el BPA
+
+
+def test_missing_capex_is_not_zero():
+    yrs = great_company_years()
+    for y in yrs:
+        del yrs[y]["capex"]
+    m = compute_metrics(yrs)
+    assert m["agg"]["latest"]["fcf"] is None and m["agg"]["fcfSeries"] == []
+    r = score_company(m, 150.0, "Tecnología")
+    assert r["dataQuality"]["level"] == "baja" and r["bucket"] != "excelente"
+
+
+def test_losses_do_not_help():
+    yrs = great_company_years()
+    for y in (2023, 2024, 2025):
+        yrs[y].update(netIncome=-1e9, ocf=-1e9)
+    m = compute_metrics(yrs)
+    assert m["agg"]["latest"]["fcfConversion"] is None
+    assert m["agg"]["netIncomeCagr5"] is None
+    r = score_company(m, 40.0, "Industrial")
+    assert r["subs"]["valoracion"] == 0.0
+
+
+def test_ebit_fallback_never_net_income():
+    yrs = great_company_years()
+    for y in yrs:
+        del yrs[y]["operatingIncome"]
+    row = compute_metrics(yrs)["years"][-1]
+    d = yrs[2025]
+    assert abs(row["interestCoverage"] - (d["pretaxIncome"] + d["interestExpense"]) / d["interestExpense"]) < 1e-6
+    del d["pretaxIncome"]
+    assert compute_metrics(yrs)["years"][-1]["roic"] is None
+
+
+def test_expensive_company_waits():
+    r = score_company(compute_metrics(great_company_years()), 900.0, "Tecnología")
+    assert r["subs"]["valoracion"] < 45
+    assert r["bucket"] == "observar" and "esperar mejor precio" in r["verdict"]
+
+
+def test_cagr_uses_five_years():
+    m = compute_metrics(great_company_years())
+    assert abs(m["agg"]["revenueCagr5"] - 0.08) < 1e-9
+    yrs = great_company_years()
+    yrs[2021]["revenue"] *= 2  # hace 4 años: no debe ser la base
+    assert abs(compute_metrics(yrs)["agg"]["revenueCagr5"] - 0.08) < 1e-9
+
+
+def test_presets_unique():
+    assert len(engine.CURATED) == len({t for t, _ in engine.CURATED})
+
+
 if __name__ == "__main__":
-    test_scale_bounds()
-    test_great_company_scores_high()
-    test_bad_company_scores_low()
-    test_dcf_monotonic_and_range()
-    test_financial_sector_flagged()
-    test_extract_years_filters_q4_and_comparatives()
-    test_negative_equity_and_negative_ebitda()
-    test_shares_normalization_and_cagr()
-    test_dcf_negative_recent_oe_invalid()
-    test_non_contiguous_revenue_growth()
-    print("OK todos los tests (10/10)")
+    tests = [v for k, v in list(globals().items()) if k.startswith("test_") and callable(v)]
+    for t in tests:
+        t()
+    print(f"OK todos los tests ({len(tests)}/{len(tests)})")

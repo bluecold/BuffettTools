@@ -16,7 +16,7 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
-from .metrics import extract_years, compute_metrics
+from .metrics import METRICS_VERSION, compute_metrics, extract_years, latest_shares, merge_facts
 
 BASE = Path(__file__).resolve().parent.parent
 CACHE = BASE / "data" / "cache"
@@ -114,20 +114,35 @@ def ticker_map() -> dict[str, dict]:
     return out
 
 
+# Reorganizaciones societarias: el CIK vigente apenas tiene historia y la serie anual
+# sigue en el registrante anterior. {CIK actual: CIK predecesor}
+PREDECESSOR_CIK = {
+    2115436: 34088,    # ExxonMobil Holdings Corp <- Exxon Mobil Corp
+    2012383: 1364742,  # BlackRock, Inc. <- BlackRock Finance, Inc.
+}
+
+
+def _company_facts(cik: int) -> dict:
+    url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
+    return json.loads(_http_get(url, {"User-Agent": SEC_UA}, timeout=60, throttle=_sec_throttle).decode("utf-8"))
+
+
 def sec_fundamentals(ticker: str, cik: int, ttl_days=7) -> dict:
     """Devuelve métricas compactas cacheadas (no el JSON XBRL entero)."""
     path = CACHE / f"sec_{ticker.replace('.', '-')}.json"
     if _cache_fresh(path, ttl_days * 86400):
-        return _read_json(path)
-    url = f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json"
-    facts = json.loads(_http_get(url, {"User-Agent": SEC_UA}, timeout=60, throttle=_sec_throttle).decode("utf-8"))
+        cached = _read_json(path)
+        if cached.get("version") == METRICS_VERSION and cached.get("cik") == cik:
+            return cached
+    facts = _company_facts(cik)
+    if cik in PREDECESSOR_CIK:
+        facts = merge_facts(_company_facts(PREDECESSOR_CIK[cik]), facts)
     years = extract_years(facts)
     result = {
-        "cik": cik, "entityName": facts.get("entityName"),
+        "version": METRICS_VERSION, "cik": cik, "entityName": facts.get("entityName"),
         "fetchedAt": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "metrics": compute_metrics({int(y): v for y, v in years.items()}),
+        "metrics": compute_metrics(years, latest_shares(facts, years)),
     }
-    # compute_metrics usa claves año int en filas; JSON las serializa bien lane.
     _write_json(path, result)
     return result
 
@@ -137,14 +152,20 @@ def yahoo_price(ticker: str, ttl_hours=12) -> dict | None:
     sym = ticker.replace(".", "-")
     path = CACHE / f"price_{sym}.json"
     if _cache_fresh(path, ttl_hours * 3600):
-        return _read_json(path)
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=1y&interval=1wk"
+        cached = _read_json(path)
+        if "splits" in cached:
+            return cached
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?range=1y&interval=1wk&events=split"
     try:
         data = json.loads(_http_get(url, {"User-Agent": "Mozilla/5.0"}, timeout=25, retries=2).decode("utf-8"))
         res = data["chart"]["result"][0]
         meta = res["meta"]
         closes = [c for c in res["indicators"]["quote"][0].get("close", []) if c is not None]
+        splits = [[time.strftime("%Y-%m-%d", time.gmtime(s["date"])), s["numerator"] / s["denominator"]]
+                  for s in ((res.get("events") or {}).get("splits") or {}).values()
+                  if s.get("numerator") and s.get("denominator")]
         out = {
+            "splits": sorted(splits),
             "price": meta.get("regularMarketPrice") or (closes[-1] if closes else None),
             "currency": meta.get("currency", "USD"),
             "fiftyTwoWeekHigh": meta.get("fiftyTwoWeekHigh") or (max(closes) if closes else None),
