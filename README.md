@@ -75,7 +75,7 @@ Requisito: Python 3.10+. Nada que instalar. Dentro de la app, pulsa **«Cómo us
 para abrir la guía: primeros pasos, veredictos, cómo leer una ficha, filtros listos, errores frecuentes y glosario.
 
 **Lo más fácil en Windows:** doble clic en **`iniciar.bat`**. Arranca el servidor y abre el navegador; para detenerlo,
-cierra la ventana. Para usar otro puerto: `iniciar.bat 8080`.
+cierra la ventana. Usa el puerto 8010; para otro: `iniciar.bat 8080`.
 
 ```powershell
 # Interfaz web
