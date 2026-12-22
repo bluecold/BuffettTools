@@ -1,7 +1,7 @@
 # CONTEXT.md — Memoria de trabajo de Buffett Lens
 
 > **Para cualquier IA (o persona) que continúe este proyecto: lee este archivo primero.**
-> Última actualización: 2026-12-14. Si haces cambios importantes, actualiza este archivo
+> Última actualización: 2026-12-22. Si haces cambios importantes, actualiza este archivo
 > (sección 11 «Historial» y la 12 «Pendientes»).
 >
 > **Qué es:** aplicación web + CLI que analiza acciones de EE. UU. con la metodología de
@@ -14,19 +14,22 @@
 
 ---
 
-## 1. Estado actual (verificado el 2026-12-12)
+## 1. Estado actual (verificado el 2026-12-22)
 
 - La app **funciona de extremo a extremo**: servidor web, escaneo real SEC+Yahoo, UI, CLI y tests.
-- Último escaneo precargado (`data/last_scan.json`, preset curado, 75 empresas, generado
-  el 2026-12-12): 4 «excelente», 44 «interesante», 20 «observar», 4 «poco atractivo»,
-  1 «descartar», 2 «too hard». Excelentes: EOG (87,8), ADBE (84,5), SLB (77,9), UNH (75,1).
-  Top por score sin ser «interesante»: V (93,1, bucket «observar» porque no hay valoración
-  por acción fiable — ver §9).
+- Último escaneo (`data/last_scan.json`, preset `sp500`, 503 empresas): generado el
+  2026-12-22: 26 «excelente», 69 «interesante», 326 «observar», 48 «poco atractivo»,
+  29 «descartar», 5 «too hard»; 48 con datos incompletos (⚠). `data/interesantes.csv`
+  es del 2026-12-12, anterior a las correcciones. SYF (96,4) encabeza la tabla por el
+  problema de las financieras (§12).
+- El escaneo anterior a las correcciones del 2026-12-22 está en `data/history/` (no
+  comparable: BKNG, EOG, APA y otras encabezaban la lista por errores de datos, §11.10).
 - Al crear este archivo el servidor quedó en segundo plano en el puerto 8000
   (`python app.py`). Puede no seguir corriendo en sesiones futuras: arranca con
   `python app.py --port 8000` y comprueba `http://127.0.0.1:8000/api/health`.
-- **No es un repo git** (la carpeta no está inicializada como tal). Python 3.10+,
-  **sin dependencias externas** (solo biblioteca estándar).
+- **Repo git** desde el 2026-12-22: `main` es el estado previo y `correcciones-datos` el
+  corregido. `data/cache/`, `data/last_scan.json` y `data/history/` no se versionan.
+  Python 3.10+, **sin dependencias externas** (solo biblioteca estándar).
 
 ## 2. Cómo ejecutar
 
@@ -61,7 +64,7 @@ static/
   index.html              Estructura: escaneo, filtros, tabla, watchlist, metodología, recursos
   app.js                  Estado, fetch API, render tabla/drawer, filtros, ★ watchlist, exports
   styles.css              Tema oscuro (verde Berkshire / dorado), drawer lateral
-tests/test_engine_logic.py  Tests unitarios con empresas sintéticas (buena y mala)
+tests/test_engine_logic.py  Tests: empresas sintéticas + datos reales de la SEC (tests/fixtures/)
 data/
   cache/                  Caché SEC/Yahoo/Wikipedia (TTL §5; borrar para forzar refresco)
   last_scan.json          Último escaneo (lo lee la web al arrancar)
@@ -115,7 +118,12 @@ Sin claves de API, elegido deliberadamente (ver §8):
 - **Rate-limit SEC:** throttle global con lock, 0,11 s entre peticiones (≤ ~9/s; el límite SEC es 10/s). Reintentos con backoff en `_http_get`.
 - **User-Agent SEC obligatorio.** Por defecto: `BuffettLens/1.0 (research educativo; contacto@example.com)`. Variable de entorno `BUFFETT_SEC_UA` para personalizarlo. No quitarlo: sin UA válido la SEC responde 403.
 - Símbolos: `.` → `-` para Yahoo y SEC (BRK-B). Yahoo puede devolver 429/errores intermitentes: ante fallo de precio la empresa queda con `price=None` (score sin valoración, veredicto degradado), no se inventa precio.
-- **Al cambiar `metrics.CONCEPTS` o la lógica de extracción hay que borrar `data/cache/sec_*.json`** o el escaneo reutilizará métricas viejas. Importante y fácil de olvidar.
+- **Al cambiar `metrics.CONCEPTS` o la extracción, subir `metrics.METRICS_VERSION`**: la
+  caché `sec_*.json` de otra versión se descarta sola (no hace falta borrarla).
+- **Registrantes reorganizados** (`data_sources.PREDECESSOR_CIK`): XOM y BLK tienen un CIK
+  nuevo casi sin historia; se fusionan los datos del CIK anterior. Síntoma de un caso
+  nuevo: una empresa madura en «too hard» con 0-3 años.
+- **Splits:** la petición a Yahoo incluye `events=split`; ver §6.
 
 ### Mapeo XBRL (`metrics.CONCEPTS`)
 
@@ -126,8 +134,10 @@ grossProfit, operatingIncome, netIncome, pretaxIncome, tax, ocf, capex, sbc,
 depreciation, assets, liabilities, equity, cash, ltDebt, stDebt, interestExpense,
 sharesDiluted (`WeightedAverageNumberOfDilutedSharesOutstanding` y fallback
 `CommonStockSharesOutstanding`), sharesBasic, dividendsPaid, buybacks.
-Fallback DEI: `EntityCommonStockSharesOutstanding` → `sharesBasic` (cubre a quienes
-no etiquetan acciones en us-gaap, pero ojo a su antigüedad: §9).
+Un ejercicio solo existe si tiene ingresos, beneficio neto u OCF (si no, la fecha de portada
+del 10-K creaba un «último año» vacío). DEI solo se usa para el recuento de acciones más reciente.
+Si la empresa publica `Revenues` y además ingresos de contratos, manda el mayor.
+**Un dato que falta es `None`, nunca 0** (única excepción: SBC, que se asume 0 y se avisa).
 
 ## 6. Metodología de scoring y valoración (el corazón)
 
@@ -135,10 +145,12 @@ no etiquetan acciones en us-gaap, pero ojo a su antigüedad: §9).
 
 Margen bruto/operativo/neto, ROE (simple y con promedio), ROA, **ROIC** ≈ EBIT·(1−t)/capital
 invertido (t = tipo efectivo acotado a [0, 45 %], defecto 21 %; capital = patrimonio +
-deuda − caja), EBITDA = EBIT + depreciación, deuda/EBITDA, cobertura de intereses,
+deuda − caja), EBITDA = EBIT + depreciación. Sin `OperatingIncomeLoss`, EBIT = beneficio
+antes de impuestos + intereses (`ebitDerived`), nunca el beneficio neto; deuda/EBITDA, cobertura de intereses,
 deuda/patrimonio, **FCF** = OCF − capex, **owner earnings** = FCF − SBC
 (retribución en acciones tratada como coste real del socio), conversión FCF/beneficio.
-Agregados robustos: medianas de los últimos 5 años, % de años con FCF/beneficio/ingresos
+Sin capex no hay FCF ni owner earnings; con pérdidas no hay conversión.
+Agregados robustos: medianas de los últimos 5 años **naturales**, % de años con FCF/beneficio/ingresos
 positivos, CAGRs de ingresos y beneficio a 5 años, `sharesCagr` (dilución/recompra).
 
 ### Sub-scores 0–100 (`scoring.scale`, interpolación por tramos) — pesos
@@ -172,9 +184,10 @@ Orden de evaluación (`bucket`):
 
 1. `too_hard` si < 4 años de datos anuales fiables.
 2. `excelente` («Excelente para seguir de cerca»): score ≥ 75 **y** calidad ≥ 60 **y**
-   balance ≥ 50 (o `None`) **y** **valoración ≥ 45** («maravilloso a precio justo», 1989:
+   balance ≥ 50 (o `None`) **y** **valoración ≥ 45** y calidad de datos distinta de «baja» («maravilloso a precio justo», 1989:
    sin precio razonable no hay excelente aunque la empresa sea maravillosa).
-3. `interesante`: score ≥ 62, calidad ≥ 50 y valoración **no** `None`.
+3. `interesante`: score ≥ 62, calidad ≥ 50 y **valoración ≥ 45** (antes bastaba con que
+   existiera, y el 59 % del S&P 500 salía destacado).
 4. `observar`: score ≥ 50 (texto «esperar mejor precio» si valoración < 45).
 5. `poco`: ≥ 38. Resto: `descartar`.
 
@@ -188,12 +201,17 @@ Alertas de pérdida permanente (`risks`): deuda/EBITDA > 5, cobertura < 2, FCF p
 
 ### Guardas de cordura por acción (aprendidas con datos reales, §9)
 
-- **Acciones en millones:** hay emisores que reportan en miles/millones en XBRL
-  (McDonald's: 716,4 = millones). Normalización: mientras `shares < 1_000_000`, ×1000.
-- **Acciones solo de años recientes:** el fallback busca solo en las últimas 3 filas;
-  un dato DEI de 2009 tras splits/recompras daría EPS absurdos.
+- **Unidades:** `normalize_shares` + contraste con beneficio/BPA del mismo año (`_fix_units`).
+- **Splits** (`detect_splits`): el mismo periodo reexpresado en un informe posterior revela el
+  factor; con él se ajusta la serie antigua. Si no hay acciones agregadas se usa el BPA
+  (Alphabet). Splits posteriores al último informe: los da Yahoo (`split_factor`).
+- **Recuento vigente** (`agg.sharesLatest`): el último 10-Q/10-K; si es anterior al último
+  ejercicio se descarta (Visa: 2009). Si difiere >25-30 % del anual, calidad «baja» (fusión).
+- **Calidad de datos** (`scoring.data_quality`): alta / media / baja. «Baja» = falta algo
+  esencial (ingresos, beneficio, capex, EBIT, acciones); se marca con ⚠ e impide «excelente».
+- **Pérdidas:** P/E y margen de seguridad puntúan 0 (no se omiten) y el crecimiento también.
 - **P/E normalizado** con la mediana del beneficio neto de los últimos 3 años (no solo
-  el último año, que puede tener one-offs). Si P/E ∉ [2, 1000] → `None` (s/d).
+  el último año, que puede tener one-offs). Si P/E < 2 → `None` (s/d) y se anulan todas las métricas por acción.
 - FCF yield con |valor| > 100 % → `None`. Valor DCF bajo > 25× el precio → rango no
   fiable (`valid=False`). Si algo se descarta así: `perShareUnreliable=True`, nota en
   `risks`, y `marketCapApprox=None` en el resultado.
@@ -253,16 +271,20 @@ Alertas de pérdida permanente (`risks`): deuda/EBITDA > 5, cobertura < 2, FCF p
 
 - **V (Visa):** no hay recuento de acciones us-gaap utilizable en los últimos 3 años
   (el único DEI es de 2009: 470 M pre-split, un dato trampa). Hoy: valoración s/d,
-  score 93,1 pero bucket «observar». En la tabla ordena primero por score aunque no
+  score 94,0 pero bucket «observar». En la tabla ordena primero por score aunque no
   sea «interesante» — posible mejora UX (§12).
 - **BRK-B (Berkshire):** multiclase A/B; cualquier recuento de acciones de una sola
   clase frente al precio de la B produce per-share absurdos. Las guardas lo anulan
   (P/E y FCF yield s/d) y la capitalización aproximada se oculta. Correcto, pero el
   score mezcla un conglomerado/aseguradora con ratios industriales (mitigado por el
   trato «financiero especial»).
-- **BLK (BlackRock):** bajo su CIK actual (2012383) la SEC solo guarda ~2 años
-  anuales (reorganización societaria). Queda en «too hard» por datos escasos aunque
-  es una empresa madura. Arreglo posible: mapear al CIK predecesor (1547064).
+- **XOM y BLK:** reorganizados bajo un CIK nuevo; resuelto con `PREDECESSOR_CIK` (el
+  1547064 que se citaba aquí para BLK no existe: es 1364742).
+- **Sin capex etiquetado** (COP, CI, LLY, NEE, VLO…): usan etiquetas propias que la API de la SEC no
+  expone. Se quedan sin FCF y con ⚠; se valoran solo por P/E.
+- **Fusiones recientes** (DVN, FITB, HBAN, OMC, WAT…): acciones nuevas con beneficio antiguo → ⚠.
+- **Financieras con DCF:** el flujo operativo de un banco no son owner earnings, así que su
+  margen de seguridad (p. ej. SYF) no es fiable. Pendiente (§12).
 - **ABBV:** beneficio neto deprimido 2023-2025 por cargos (LOE de Humira) → P/E
   normalizado desorbitado (627). El bloque valoración lo penaliza vía P/E pero el
   FCF yield/owner earnings cuentan la historia contraria. Leer con el 10-K.
@@ -364,17 +386,20 @@ Alertas de pérdida permanente (`risks`): deuda/EBITDA > 5, cobertura < 2, FCF p
    - `tests/test_engine_logic.py`: ampliado a 10 tests cubriendo extracción XBRL Q4/comparativos,
      patrimonio/EBITDA negativo, cobertura 0, normalización de acciones, DCF negativo y años no contiguos.
 
+10. **Corrección de datos y filtro (2026-12-22):** capex ausente = 0, splits, año fantasma, intereses
+    desactualizados (`InterestExpenseNonoperating`), XOM/BLK, pérdidas que mejoraban la nota, EBIT =
+    beneficio neto, CAGR «a 5 años» que usaba 4, medianas de 3 años con datos antiguos. Puerta de
+    valoración en «interesante», indicador de calidad de datos, caché versionada, preset Berkshire
+    sin BYDDY (no presenta cuentas en la SEC) y con MRSH (antes MMC). 22 tests, 8 fixtures reales.
+
 ## 12. Pendientes y mejoras sugeridas (priorizado)
 
 **P0 — robustez/corrección**
-- [ ] Escanear el preset `sp500` completo una vez y el `berkshire` (NU, BYD, SNOW…
-  pueden ser 20-F/ADR con símbolos Yahoo distintos): registrar fallos y mejorar la
-  resolución ticker→símbolo→CIK (p. ej. BRK.B, BF.B, clases A/B).
-- [ ] BLK: mapear CIK predecesor (1547064) o aceptar «too hard» documentado (§9).
+- [ ] Financieras: no aplicar FCF/DCF; método propio para bancos, aseguradoras y REIT (P/VC, ROE,
+  FFO). V y MA no son bancos: tratarlas como industriales.
+- [ ] Emisores en IFRS (NU): el extractor solo lee `us-gaap`.
 - [ ] Ordenación por defecto de la tabla: quizá por bucket+score para que V (93,1
   «observar») no encabece la lista de «interesantes»; o mostrar el bucket ya ordena.
-- [ ] Tests de red/datos con fixtures guardadas (un `companyfacts` recortado de una
-  empresa con acciones en millones y otra multiclase) para fijar las guardas.
 
 **P1 — valor analítico**
 - [ ] Scoring sector-relativo (energía/utilities/materiales cíclicos: márgenes
@@ -392,8 +417,8 @@ Alertas de pérdida permanente (`risks`): deuda/EBITDA > 5, cobertura < 2, FCF p
   contra el último 13F antes de presentarlo (hoy es solo un universo de estudio).
 
 **P2 — producto/operación**
-- [ ] Tests de `metrics.extract_years` con fixtures y de la API (mockeando red).
-- [ ] Inicializar git y subir el proyecto; considerar `Dockerfile` (python:3-alpine basta).
+- [ ] Tests de la API (mockeando red).
+- [ ] Subir el proyecto a un remoto; considerar `Dockerfile` (python:3-alpine basta).
 - [ ] Caché en SQLite si se quiere escanear el S&P 500 a diario (hoy: JSON por ticker, ok).
 - [ ] Refresco programado (cron local) del `last_scan.json` y expiración visible de datos.
 - [ ] i18n EN/ES si se comparte fuera; hoy todo está en español a propósito.
@@ -408,7 +433,7 @@ y el disclaimer), y cualquier dato sin fuente citada en la ficha.
 - **Verificar antes de afirmar:** ejecuta tests y, si tocas datos, un escaneo real
   pequeño (`--tickers "AAPL MSFT KO JPM MCD V BRK-B"`) antes de dar por bueno un cambio.
   Estos 7 tickers cubren los casos borde conocidos (millones, multiclase, sin acciones, financieras).
-- Al cambiar conceptos XBRL o agregados: **borrar `data/cache/sec_*.json`** y
+- Al cambiar conceptos XBRL o agregados: **subir `METRICS_VERSION`** y
   regenerar `data/last_scan.json` con un escaneo (la web lo muestra al arrancar).
 
 - Mantener la estructura de scoring explicable: cada sub-score debe poder decirse en
